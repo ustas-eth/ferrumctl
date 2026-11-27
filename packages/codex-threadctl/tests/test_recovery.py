@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -107,7 +108,7 @@ class RecoveryStoreTests(unittest.TestCase):
 
     def test_corrupt_record_is_visible_failure_but_can_be_forgotten(self):
         recovery.write_recovery(self.state, "unix:///a", "thread", {"model_context_window": 1})
-        with sqlite3.connect(self.state) as connection:
+        with closing(sqlite3.connect(self.state)) as connection, connection:
             connection.execute("UPDATE recovery_settings SET config_json='[]'")
         with self.assertRaises(ThreadctlError):
             recovery.read_recovery(self.state, "unix:///a", "thread")

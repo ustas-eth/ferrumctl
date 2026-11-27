@@ -2,6 +2,7 @@ import concurrent.futures
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -126,7 +127,7 @@ class StateTests(unittest.TestCase):
 
     def test_noncreation_does_not_repair_an_unrelated_database(self):
         other = self.path.parent / "other.sqlite3"
-        with sqlite3.connect(other) as conn:
+        with closing(sqlite3.connect(other)) as conn, conn:
             conn.execute("CREATE TABLE unrelated (id INTEGER)")
         before = other.read_bytes()
         for readonly in (True, False):

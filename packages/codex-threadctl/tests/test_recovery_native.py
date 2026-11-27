@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -96,7 +97,7 @@ class NativeRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     target = created["threadId"]
                     self.assertEqual(created["recovery"]["keys"],
                                      ["model_context_window", "permissions", "skills"])
-                    with sqlite3.connect(state) as connection:
+                    with closing(sqlite3.connect(state)) as connection, connection:
                         config = read_recovery(state, server.endpoint, target)["config"]
                         config.update(service_tier="default", model_reasoning_summary="auto",
                                       personality="friendly")
