@@ -299,9 +299,11 @@ class StateTests(unittest.TestCase):
     def test_existing_custom_state_permissions_are_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "shared"
-            directory.mkdir(mode=0o755)
+            directory.mkdir()
+            directory.chmod(0o755)
             path = directory / "streams.sqlite3"
-            path.touch(mode=0o644)
+            path.touch()
+            path.chmod(0o644)
 
             conn = state.open_state(path, initialize=True)
             conn.close()
