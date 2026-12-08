@@ -6,8 +6,9 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from uuid import uuid4
 
-from codex_threadctl.appserver import create_thread, list_thread_turns
+from codex_threadctl.appserver import list_thread_turns
 from codex_threadctl.attention import send_message, wake_with_resume
 from test_config_native import MockModel, NativeServer
 
@@ -25,6 +26,8 @@ class NativeAttentionTests(unittest.IsolatedAsyncioTestCase):
                 (home / "config.toml").write_text(
                     'model = "gpt-6-luna"\nmodel_provider = "mock"\napproval_policy = "never"\n'
                     'default_permissions = ":read-only"\n[features]\ngoals = true\n'
+                    'sqlite = true\nplugins = false\nwake_on_agent_messages = true\n'
+                    '[features.multi_agent_v2]\nenabled = true\n'
                     '[skills.bundled]\nenabled = false\n'
                     '[model_providers.mock]\nname = "Local mock"\nwire_api = "responses"\n'
                     f'base_url = "http://127.0.0.1:{backend.server_port}"\n'
@@ -41,13 +44,27 @@ class NativeAttentionTests(unittest.IsolatedAsyncioTestCase):
                     self.fail("mock turn did not stop")
 
                 async with NativeServer(home) as server:
-                    target = (await create_thread(server, directory))["threadId"]
-                    result = await send_message(server, target, "reviewer", "Direct peer report.")
+                    started = await server.request("thread/start", {
+                        "cwd": directory, "historyMode": "paginated",
+                    })
+                    target = started["thread"]["id"]
+                    await server.turn(target)
+                    baseline = len(backend.requests)
+                    previous_turns = await list_thread_turns(server, target, limit=1)
+                    self.assertEqual(previous_turns[0]["status"], "completed")
+                    author = str(uuid4())
+                    result = await send_message(server, target, author, "Direct peer report.")
                     self.assertEqual(result["messageOutcome"], "accepted")
-                    self.assertEqual(backend.requests, [])
-                    result = await send_message(server, target, "reviewer", "Please review this report.", wake=True)
+                    # Codex can schedule a mailbox wake after acknowledging an injection.
+                    await asyncio.sleep(0.25)
+                    self.assertEqual(len(backend.requests), baseline)
+                    self.assertEqual(await list_thread_turns(server, target, limit=1), previous_turns)
+                    result = await send_message(
+                        server, target, author, "Please review this report.", wake=True,
+                    )
                     self.assertEqual(result["wake"]["outcome"], "confirmedStarted")
                     await stopped(server, target, result["wake"]["turnId"])
+                    self.assertEqual(len(backend.requests), baseline + 1)
                     # The native model request—not only a mocked RPC—retains agent provenance.
                     supplied = backend.requests[-1]["input"]
                     rendered = str(supplied)

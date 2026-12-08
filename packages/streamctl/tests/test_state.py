@@ -2,6 +2,7 @@ import concurrent.futures
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -126,7 +127,7 @@ class StateTests(unittest.TestCase):
 
     def test_noncreation_does_not_repair_an_unrelated_database(self):
         other = self.path.parent / "other.sqlite3"
-        with sqlite3.connect(other) as conn:
+        with closing(sqlite3.connect(other)) as conn, conn:
             conn.execute("CREATE TABLE unrelated (id INTEGER)")
         before = other.read_bytes()
         for readonly in (True, False):
@@ -298,9 +299,11 @@ class StateTests(unittest.TestCase):
     def test_existing_custom_state_permissions_are_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "shared"
-            directory.mkdir(mode=0o755)
+            directory.mkdir()
+            directory.chmod(0o755)
             path = directory / "streams.sqlite3"
-            path.touch(mode=0o644)
+            path.touch()
+            path.chmod(0o644)
 
             conn = state.open_state(path, initialize=True)
             conn.close()
