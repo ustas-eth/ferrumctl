@@ -50,7 +50,11 @@ credentials. It is still sensitive because the text can describe private
 session work. `--database PATH` selects another cache, and `--refresh` replaces
 the matching generated artifact after a successful request. `--no-cache`
 bypasses both cache reads and writes, and does not create the selected database.
-`--refresh` and `--no-cache` are mutually exclusive.
+`--cache-only` reads existing results with the same cache key. It makes no
+model requests and leaves a missing database absent. A miss fails the whole
+command before any descriptions are printed. For an index, the error includes
+the number of failures and the first affected checkpoint. The three cache
+options are mutually exclusive.
 
 `cache info` reports the database path, allocated size, entry count, time
 range, and counts by generated operation without making a model request.
@@ -74,12 +78,13 @@ cards make model requests.
 text from the result. Plain output becomes one compact receipt; JSON retains
 the selection, generation, cache, freshness, and tail fields and sets
 `recordsIncluded` to false. Multi-card runs report bounded progress on stderr.
-This mode prepares a complete cache without sending every card through the
-calling agent's context.
+With `--cache-only` this checks coverage without printing descriptions.
+Combining `--no-records` with `--no-cache` would discard every result and is
+rejected before generation.
 
-Each card keeps its global meaning across slices: if a view starts at
-checkpoint 41, that card still compares checkpoint 40 with 41. Checkpoint 1 is
-the only summary; later cards are adjacent diffs. This makes cached cards
+The first portable checkpoint gets a summary. Each later card compares
+its checkpoint with the preceding portable one, even when that predecessor falls
+outside the selected range. This makes cached cards
 reusable across navigation commands. The diff request asks the model to put a
 concrete name, artifact, result, or unresolved action near the opening so
 repeated temporal framing does not hide the distinguishing text.
@@ -90,12 +95,12 @@ selected counts together with the selected index and time range. The result can
 be skimmed or piped to ordinary tools:
 
 ```sh
-codex-memoryctl index THREAD --limit 0 | rg -i "suspected subject"
-codex-memoryctl index THREAD --limit 0 --no-records
+codex-memoryctl index THREAD --from-index 41 --to-index 50 --no-records
+codex-memoryctl index THREAD --from-index 41 --to-index 50 --cache-only | rg -i "suspected subject"
 ```
 
-`--jobs N` limits concurrent requests. If one request fails, successful entries
-remain cached for the next run. If the rollout gains another compaction during
+`--jobs N` limits concurrent requests. With caching enabled, successful entries
+survive a partial failure. If the rollout gains another compaction during
 generation, the command reports that the view should be rerun. The structured
 result also distinguishes the total compaction count from the latest portable
 checkpoint; plain output warns when the newest compaction has no reusable

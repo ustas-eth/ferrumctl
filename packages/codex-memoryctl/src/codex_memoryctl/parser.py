@@ -19,6 +19,8 @@ from .generation import DEFAULT_EFFORT, DEFAULT_MODEL
 from .generated_commands import cmd_diff, cmd_index, cmd_summarize
 from .indexing import TimeBoundary, parse_time_boundary
 
+STATE_HELP = "SOURCE@latest, SOURCE@index:N, SOURCE@window:N or SOURCE@m:PREFIX"
+
 
 def positive_float(value: str) -> float:
     try:
@@ -79,6 +81,7 @@ def add_global_options(parser: argparse.ArgumentParser, *, defaults: bool) -> No
     )
     parser.add_argument(
         "--tree",
+        type=nonempty,
         default=None if defaults else argparse.SUPPRESS,
         metavar="THREAD_ID",
         help="thread id that scopes canonical task-name resolution",
@@ -116,6 +119,11 @@ def add_generation_options(
         help=f"reasoning effort used for generation (default: {DEFAULT_EFFORT})",
     )
     cache_mode = parser.add_mutually_exclusive_group()
+    cache_mode.add_argument(
+        "--cache-only",
+        action="store_true",
+        help="read matching cached text only, fail on a miss without calling a model",
+    )
     cache_mode.add_argument(
         "--refresh",
         action="store_true",
@@ -209,32 +217,33 @@ def build_parser() -> argparse.ArgumentParser:
     list_parser.set_defaults(func=cmd_list)
 
     show = sub.add_parser("show", help="show one memory observation without its blob")
-    show.add_argument("state", help="SOURCE@SELECTOR memory reference")
+    show.add_argument("state", help=STATE_HELP)
     add_global_options(show, defaults=False)
     show.set_defaults(func=cmd_show)
 
     summarize = sub.add_parser(
         "summarize",
-        help="generate concise text describing one opaque memory",
+        help="describe one memory using the cache or a subscription model",
     )
-    summarize.add_argument("state", help="SOURCE@SELECTOR memory reference")
+    summarize.add_argument("state", help=STATE_HELP)
     add_generation_options(summarize, include_focus=True, include_jobs=False)
     add_global_options(summarize, defaults=False)
     summarize.set_defaults(func=cmd_summarize)
 
     diff = sub.add_parser(
         "diff",
-        help="generate concise text comparing an older and newer memory",
+        help="compare two memories using the cache or a subscription model",
     )
-    diff.add_argument("older", help="older SOURCE@SELECTOR memory reference")
-    diff.add_argument("newer", help="newer SOURCE@SELECTOR memory reference")
+    diff.add_argument("older", help=STATE_HELP)
+    diff.add_argument("newer", help=STATE_HELP)
     add_generation_options(diff, include_focus=True, include_jobs=False)
     add_global_options(diff, defaults=False)
     diff.set_defaults(func=cmd_diff)
 
     index = sub.add_parser(
         "index",
-        help="render sequential cached descriptions of a thread's checkpoints",
+        help="describe checkpoints, calling a subscription model on cache misses",
+        description="Each missing description uses a subscription model unless you pass --cache-only.",
     )
     index.add_argument(
         "source",
@@ -310,7 +319,7 @@ def build_parser() -> argparse.ArgumentParser:
     search.set_defaults(func=cmd_search)
 
     export = sub.add_parser("export", help="write a portable memory export")
-    export.add_argument("state", help="SOURCE@SELECTOR memory reference")
+    export.add_argument("state", help=STATE_HELP)
     export.add_argument(
         "--output",
         "-o",
@@ -346,6 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument(
         "--to",
         dest="target",
+        type=nonempty,
         metavar="TARGET",
         help=(
             "inject into a loaded thread id or task name; defaults to source "
@@ -357,9 +367,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--state",
         action="append",
         type=nonempty,
-        help="SOURCE@SELECTOR; repeat for one ordered memory-only batch",
+        help=f"{STATE_HELP}. Repeat for an ordered memory-only batch.",
     )
-    source.add_argument("--file", help="portable memory export, or - for stdin")
+    source.add_argument("--file", type=nonempty, help="portable memory export, or - for stdin")
     inject.add_argument(
         "--full-checkpoint",
         action="store_true",

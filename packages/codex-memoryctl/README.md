@@ -50,20 +50,21 @@ are positions among all compactions, so older compactions without reusable
 opaque memory can make the range begin above one or contain gaps. JSON keeps
 the observations under `states` and exposes the inventory counts alongside it.
 
-Generate a short description of one checkpoint, compare two checkpoints, or
-render a sequential view of the whole thread:
+Describe one checkpoint, compare two, or browse a sequence. These commands
+use a subscription model for each missing description. Use `--cache-only`
+to require a complete cache hit before printing any results.
 
 ```sh
 codex-memoryctl summarize THREAD_ID@latest
 codex-memoryctl diff THREAD_ID@index:12 THREAD_ID@index:13
 codex-memoryctl index THREAD_ID
-codex-memoryctl index THREAD_ID --limit 0 | rg -i "preset|aggregator"
-codex-memoryctl index THREAD_ID --limit 0 --no-records
+codex-memoryctl index THREAD_ID --no-records
+codex-memoryctl index THREAD_ID --cache-only | rg -i "preset|aggregator"
 ```
 
 `summarize` and `diff` produce one concise text field. `index` summarizes the
 first portable checkpoint and describes each later checkpoint relative to its
-predecessor. It renders the newest ten matching checkpoints by default;
+predecessor. It renders the newest ten matching checkpoints by default.
 `--limit 0` deliberately selects the complete range. Use `--from-index` and
 `--to-index` for checkpoint bounds or `--since` and `--until` for UTC dates and
 RFC3339 timestamps. Bounds and limits apply before model requests.
@@ -72,15 +73,13 @@ counts and bounds. It reports bounded progress on stderr, which is useful when
 preparing a large index without placing every generated description in the
 caller's context.
 
-The view joins the current rollout with cached results rather than maintaining
-a separate catalog. It reports when ordinary conversation follows the newest
-compaction because those messages are not described by the index. It also
+The view joins the current rollout with cached results. It flags ordinary
+conversation after the newest compaction, which the index omits. It also
 warns when the newest compaction has no portable memory. `summarize` gives the
 tail warning when its selected state is the latest checkpoint. The default
-model is GPT-5.6 Luna at medium effort;
-`--model`, `--effort`, and `--refresh` are available when a different tradeoff
-or a fresh result is needed. Use `--no-cache` to generate without reading or
-writing the plaintext cache.
+model is GPT-5.6 Luna at medium effort. Change it with `--model` and
+`--effort`. Use `--refresh` for a fresh result or `--no-cache` to generate
+without reading or writing the plaintext cache.
 
 Generated text is a model-derived aid for orientation and search. It may omit
 retained details, so an omission is not evidence that the opaque state lacks
