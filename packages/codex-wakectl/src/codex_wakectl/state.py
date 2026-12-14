@@ -136,12 +136,14 @@ def ensure_column(conn: sqlite3.Connection, name: str, declaration: str) -> None
 
 
 def decode_job(row: sqlite3.Row) -> dict[str, Any]:
-    action_json = row["action_json"]
+    # Observers can read earlier queues without upgrading their schema.
+    values = dict(row)
+    action_json = values.get("action_json")
     if action_json is None:
         action = {
             "type": "input",
             "message": row["message"],
-            **({"allowActive": True} if bool(row["allow_active"]) else {}),
+            **({"allowActive": True} if values.get("allow_active") else {}),
             "legacy": True,
         }
     else:
@@ -158,7 +160,7 @@ def decode_job(row: sqlite3.Row) -> dict[str, Any]:
         "fireCount": row["fire_count"],
     }
     for key in OPTIONAL_JOB_FIELDS:
-        value = row[JOB_COLUMNS[key]]
+        value = values.get(JOB_COLUMNS[key])
         if value is not None:
             job[key] = json.loads(value) if key == "lastLoading" else value
     return job
@@ -219,20 +221,38 @@ def insert_job(state_path: Path, job: dict[str, Any]) -> None:
         conn.close()
 
 
-def list_jobs(state_path: Path, *, include_all: bool = False) -> list[dict[str, Any]]:
-    conn = open_state(state_path)
+def list_jobs(
+    state_path: Path,
+    *,
+    include_all: bool = False,
+    target: str | None = None,
+    job_id: str | None = None,
+) -> list[dict[str, Any]]:
     try:
-        where = (
-            ""
-            if include_all
-            else "WHERE status IN ('pending', 'failed', 'uncertain')"
-        )
+        if state_path.stat().st_size == 0:
+            return []
+    except FileNotFoundError:
+        return []
+    conn = sqlite3.connect(state_path.absolute().as_uri() + "?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        filters, params = [], []
+        if not include_all:
+            filters.append("status IN ('pending', 'failed', 'uncertain')")
+        if target is not None:
+            filters.append("target_thread_id = ?")
+            params.append(target)
+        if job_id is not None:
+            filters.append("id = ?")
+            params.append(job_id)
+        where = "WHERE " + " AND ".join(filters) if filters else ""
         rows = conn.execute(
             f"""
             SELECT * FROM jobs
             {where}
             ORDER BY created_at, id
-            """
+            """,
+            params,
         ).fetchall()
         return [decode_job(row) for row in rows]
     finally:
@@ -357,6 +377,8 @@ def renew_claimed_job(
     job_id: str,
     owner: str,
     lease_seconds: int,
+    *,
+    bind_goal: dict[str, Any] | None = None,
 ) -> bool:
     ts = now_seconds()
     conn = open_state(state_path)
@@ -365,10 +387,11 @@ def renew_claimed_job(
         cur = conn.execute(
             """
             UPDATE jobs
-            SET lease_until = ?, updated_at = ?
+            SET lease_until = ?, updated_at = ?,
+                condition_json = COALESCE(?, condition_json)
             WHERE id = ? AND lease_owner = ? AND status = 'pending'
             """,
-            (ts + lease_seconds, ts, job_id, owner),
+            (ts + lease_seconds, ts, encode_value("condition", bind_goal), job_id, owner),
         )
         conn.commit()
         return cur.rowcount > 0

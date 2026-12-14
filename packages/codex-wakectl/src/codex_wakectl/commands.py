@@ -43,7 +43,7 @@ from .constants import (
 )
 from .delivery import deliver_action
 from .errors import EventDeliveryUncertain, WakectlError
-from .parsing import now_seconds
+from .parsing import format_time, now_seconds
 from .state import (
     cancel_job,
     claim_pending_jobs,
@@ -277,6 +277,25 @@ async def cmd_wait(args: argparse.Namespace) -> int:
         await asyncio.sleep(max(0.1, sleep_for))
 
 
+def failure_updates(exc: Exception) -> dict[str, Any]:
+    """Keep deferred, rejected, and unconfirmed actions distinct in storage and output."""
+    if isinstance(exc, DirectInputUnsupported):
+        return {"status": "failed", "lastError": str(exc)}
+    if isinstance(exc, (ThreadNotLoaded, ThreadStateError)):
+        return {"lastReason": str(exc), "lastError": None}
+    if isinstance(exc, (DeliveryUncertain, NotificationUncertain, EventDeliveryUncertain)):
+        return {
+            "status": "uncertain",
+            "lastError": str(exc),
+            "lastTurnId": getattr(exc, "turn_id", None),
+            "lastClientMessageId": getattr(exc, "client_message_id", None),
+            "lastEventItemId": getattr(exc, "item_id", None),
+            "lastLoading": getattr(exc, "loading", None),
+            "lastDeliveryMode": None,
+        }
+    return {"lastError": str(exc)}
+
+
 async def cmd_run(args: argparse.Namespace) -> int:
     fired: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
@@ -307,11 +326,16 @@ async def cmd_run(args: argparse.Namespace) -> int:
                         timeout=timeout,
                     )
                     if ready:
+                        # A first sighting binds the assignment even when delivery
+                        # is deferred. Only confirmed fires advance usage or stop cursors.
                         if not renew_claimed_job(
                             args.state,
                             job["id"],
                             owner,
                             lease_window,
+                            bind_goal=(
+                                updates.get("condition") if job["condition"]["type"] == "goal" else None
+                            ),
                         ):
                             raise LeaseLost("lease lost before delivery")
                         delivery = await deliver_action(app, job, reason)
@@ -347,6 +371,8 @@ async def cmd_run(args: argparse.Namespace) -> int:
                     pending_updates,
                 )
                 if committed:
+                    if pending_updates.get("status") == "failed":
+                        had_error = True
                     skipped.append(
                         {
                             "id": job["id"],
@@ -355,8 +381,7 @@ async def cmd_run(args: argparse.Namespace) -> int:
                         }
                     )
                 else:
-                    had_error = True
-                    skipped.append({"id": job["id"], "reason": "lease lost before update"})
+                    raise LeaseLost("lease lost before update")
                 continue
 
             if delivery is None:
@@ -397,113 +422,20 @@ async def cmd_run(args: argparse.Namespace) -> int:
                     }
                 )
             else:
-                had_error = True
-                skipped.append({"id": job["id"], "reason": "lease lost after wake"})
-        except DirectInputUnsupported as exc:
-            had_error = True
-            reason = str(exc)
-            committed = update_claimed_job(
-                args.state,
-                job["id"],
-                owner,
-                {"status": "failed", "lastError": reason},
-            )
-            skipped.append(
-                {
-                    "id": job["id"],
-                    "status": "failed",
-                    "reason": reason if committed else "lease lost after rejection",
-                }
-            )
-        except (ThreadNotLoaded, ThreadStateError) as exc:
-            reason = str(exc)
-            committed = update_claimed_job(
-                args.state,
-                job["id"],
-                owner,
-                {"lastReason": reason, "lastError": None},
-            )
-            if committed:
-                skipped.append({"id": job["id"], "reason": reason})
-            else:
-                had_error = True
-                skipped.append({"id": job["id"], "reason": "lease lost after deferral"})
-        except DeliveryUncertain as exc:
-            had_error = True
-            reason = str(exc)
-            committed = update_claimed_job(
-                args.state,
-                job["id"],
-                owner,
-                {
-                    "status": "uncertain",
-                    "lastTurnId": exc.turn_id,
-                    "lastClientMessageId": exc.client_message_id,
-                    "lastError": reason,
-                },
-            )
-            skipped.append(
-                {
-                    "id": job["id"],
-                    "reason": reason if committed else "lease lost after uncertain delivery",
-                }
-            )
-        except NotificationUncertain as exc:
-            had_error = True
-            reason = str(exc)
-            committed = update_claimed_job(
-                args.state,
-                job["id"],
-                owner,
-                {
-                    "status": "uncertain",
-                    "lastEventItemId": exc.item_id,
-                    "lastError": reason,
-                },
-            )
-            skipped.append(
-                {
-                    "id": job["id"],
-                    "reason": reason if committed else "lease lost after uncertain event",
-                }
-            )
-        except EventDeliveryUncertain as exc:
-            had_error = True
-            reason = str(exc)
-            committed = update_claimed_job(
-                args.state,
-                job["id"],
-                owner,
-                {
-                    "status": "uncertain",
-                    "lastTurnId": exc.turn_id,
-                    "lastEventItemId": exc.item_id,
-                    "lastLoading": exc.loading,
-                    "lastError": reason,
-                },
-            )
-            skipped.append(
-                {
-                    "id": job["id"],
-                    "reason": reason if committed else "lease lost after uncertain event",
-                }
-            )
+                raise LeaseLost("lease lost after wake")
         except LeaseLost as exc:
             had_error = True
-            skipped.append({"id": job["id"], "reason": str(exc)})
+            skipped.append({"id": job["id"], "status": "unknown", "reason": str(exc)})
         except Exception as exc:
-            had_error = True
-            reason = str(exc)
-            committed = update_claimed_job(
-                args.state,
-                job["id"],
-                owner,
-                {"lastError": reason},
-            )
-            if committed:
-                skipped.append({"id": job["id"], "reason": reason})
-            else:
-                skipped.append({"id": job["id"], "reason": "lease lost after error"})
+            failure = failure_updates(exc)
+            committed = update_claimed_job(args.state, job["id"], owner, failure)
+            if not committed or failure.get("lastError") is not None:
+                had_error = True
+            skipped.append({
+                "id": job["id"],
+                "status": failure.get("status", "pending") if committed else "unknown",
+                "reason": str(exc) if committed else f"lease lost after {exc}",
+            })
 
     if args.json:
         print(json.dumps({"fired": fired, "skipped": skipped}, indent=2))
@@ -515,14 +447,17 @@ async def cmd_run(args: argparse.Namespace) -> int:
             )
         for item in skipped:
             print(
-                f"{item.get('status', 'pending')}\t{item['id']}\t{item['reason']}",
+                f"{item['status']}\t{item['id']}\t{item['reason']}",
                 file=sys.stderr,
             )
     return 1 if had_error else 0
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    selected = list_jobs(args.state, include_all=args.all)
+    target = getattr(args, "to", None)
+    if target is not None and is_agent_path(target):
+        raise WakectlError("list --to needs the stored recipient thread id, not a task name")
+    selected = list_jobs(args.state, include_all=args.all, target=target)
     if args.json:
         print(json.dumps({"jobs": [public_job(job) for job in selected]}, indent=2))
     else:
@@ -540,6 +475,35 @@ def cmd_list(args: argparse.Namespace) -> int:
                     ]
                 )
             )
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    jobs = list_jobs(args.state, include_all=True, job_id=args.job_id)
+    if not jobs:
+        raise WakectlError(f"unknown wake job {args.job_id} in {args.state}")
+    job = public_job(jobs[0])
+    if args.json:
+        print(json.dumps({"job": job}, indent=2))
+    else:
+        print(
+            f"{job['id']}\t{job['status']}\tto={job['targetThreadId']}"
+            f"\tfires={job['fireCount']}\tendpoint={job['endpoint']}"
+        )
+        condition = dict(job["condition"])
+        if condition.get("type") == "time":
+            condition["at"] = format_time(condition["at"])
+        print("condition\t" + json.dumps(condition, ensure_ascii=False))
+        print("action\t" + json.dumps(job["action"], ensure_ascii=False))
+        for field in ("createdAt", "lastFiredAt", "updatedAt"):
+            if field in job:
+                print(f"{field}\t{format_time(job[field])}")
+        for field in (
+            "lastDeliveryMode", "lastTurnId", "lastEventItemId", "lastClientMessageId",
+            "lastError" if job.get("lastError") else "lastReason",
+        ):
+            if field in job:
+                print(f"{field}\t{job[field]}")
     return 0
 
 

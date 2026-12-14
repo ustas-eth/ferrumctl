@@ -1,160 +1,82 @@
 ---
 name: codex-wakectl
-description: "Use when a Codex thread must regain attention after a later time, goal state, turn completion, or host condition, when ordinary input must be scheduled deliberately, or when durable wake jobs and runners must be managed. Synchronous waits are only for scripts or thread-id-only controllers that need an exit status. Do not replace native polling of a live handle or use this for immediate control."
+description: "Use to schedule a wake for yourself in Codex or another Codex thread by time, goal status or usage, turn completion, or a command succeeding. Also use to check or cancel scheduled jobs and manage the runner. For a short wait in this turn, poll the live handle directly."
 ---
 
 # Codex Wakectl
 
-## Purpose
+Use `codex-wakectl add` when a Codex thread should regain attention even after
+the caller stops. Save the returned job id. A runner must process the queue.
 
-Use `codex-wakectl add` to persist a condition and wake action for a Codex
-thread. The caller can use Codex, another coding harness, or a host script.
-A normal wake adds a short scheduled event to agent context and starts an empty
-turn when the target has no running turn, including after `systemError`. It
-restores attention without adding a user message or replacing the target's
-existing context, goal, or instructions.
+- To wake yourself, target `"$CODEX_THREAD_ID"` and end your turn. The default
+  wake waits for the **recipient** to stop. You can keep working after
+  scheduling for someone else.
+- To stay in this turn and wait on a live process or subagent, poll its native
+  handle. `codex-wakectl wait` is for scripts or controllers that need an exit status
+  from a condition such as `wait stop WORKER --max-wait 30m`. It blocks the
+  caller and creates no wake.
+- For an immediate message, use native input or the thread control skill if
+  available.
 
-`wait` is a separate synchronous interface. It blocks only its invoking
-process, creates no job, and does not notify or wake a thread.
-
-Wakectl does not inspect history for the caller, edit goals, interrupt turns,
-or spawn agents.
-
-## Choose A Primitive
-
-Choose according to how attention should return:
-
-- Use native wait or poll when this turn owns a live subagent or terminal handle
-  and should remain active.
-- Use `wait goal` or `wait stop` when a script or thread-id-only controller
-  needs a synchronous exit status.
-- Use `add` when a runner should restore a Codex thread's attention
-  after a later condition, independently of the caller's execution.
-- Use native Codex subagent input for an immediate message when you own the
-  live handle. When only a thread id is available, use an immediate control tool
-  only if its skill is available.
-
-For a Codex self-wake, idle delivery requires your turn to end; do not block
-that turn waiting for it. Scheduling for another thread does not require the
-caller's turn to end.
-
-The target normally must be loaded on the job's app-server endpoint (`unix://`
-by default). Set `TARGET` to its Codex thread id. Within Codex, use
-`CODEX_THREAD_ID` for yourself:
+## Pick the condition
 
 ```sh
-TARGET=codex-thread-id
-```
-
-## Schedule A Wake
-
-Schedule by time, goal state or usage, turn completion, or a host predicate:
-
-```sh
-codex-wakectl add time --after 30m --to "$TARGET"
-
-codex-wakectl add goal WORKER \
-  --status complete,blocked,budgetLimited,usageLimited \
-  --to COORDINATOR
-
-codex-wakectl add goal WORKER --tokens-used-every 2000000 \
-  --max-fires 4 --to COORDINATOR
-
+codex-wakectl add time --after 30m --to "$CODEX_THREAD_ID"
+codex-wakectl add goal WORKER --status complete,blocked,budgetLimited,usageLimited --to COORDINATOR
+codex-wakectl add goal WORKER --tokens-used-every 2000000 --max-fires 4 --to COORDINATOR
 codex-wakectl add stop WORKER --turn TURN_ID --to COORDINATOR
-
-codex-wakectl add cmd --to "$TARGET" -- test -f done.txt
+codex-wakectl add cmd --to WORKER -- test -f done.txt
 ```
 
-An unqualified stop watch records a boundary at creation and observes a later
-terminal turn. Use `--turn TURN_ID` when one exact turn is the subject,
-especially when watch creation can race completion. A goal watch binds to one
-assignment; replacing that goal supersedes the watch.
+Use a **goal** watch for one assignment. Bind it after assignment because
+replacements within the same second can look alike. Use a
+**stop** watch when the final response matters. Without `--turn` it observes a
+later completion. Pin the turn id if it may already have finished.
 
-Canonical task names such as `/root/reviewer` can be condition subjects.
-`CODEX_THREAD_ID` supplies their Codex tree scope; otherwise pass
-`--tree THREAD_ID`. Wakectl resolves each name once and stores the thread id.
-A parent-owned child
-cannot be a delivery target, so direct the wake to `/root` or another thread
-that accepts app-server input.
+Use thread ids or canonical task names such as `/root/reviewer`. Names resolve
+once in the tree of `CODEX_THREAD_ID` or `--tree THREAD_ID`. A parent-owned
+child can be watched. Send the wake to `/root` or an independent thread.
 
-Goal completion and turn completion are separate. Observe the turn boundary
-when the final response matters.
+The runner repeats command checks in the saved directory and discards output.
+Use a cheap, repeatable check whose success persists until handled. For a
+long-running process, arrange for the process to leave a durable result. If a
+broken check could strand you, schedule a separate time wake to investigate.
+Keep both ids and cancel the unused job once handled.
 
-## Choose The Action
+## Decide what the recipient needs
 
-The default event is generated from the condition and contains a stable job and
-fire number. Existing context remains authoritative.
+By default a short agent message names the condition and job/fire number.
+The recipient continues its own conversation. Leave instructions in that
+context. Delivery can be late or duplicated.
 
-- Omit action options for an event that waits until no turn is running, adds
-  agent context, and starts an empty turn. A stopped `systemError` is eligible.
-- Add `--notify-active` when the event should enter current work instead of
-  waiting for a separate turn.
-- Add `--resume` when wakectl should load an unloaded target. Resume can
-  immediately continue an active goal and reuses threadctl's remembered recovery
-  overrides. Add `--config-file FILE` for a job-specific snapshot, or
-  `--no-recovery` to bypass the record. Loaded threads keep their settings.
-- Add `--input MESSAGE` only when delayed ordinary input is deliberately the
-  instruction. It waits until no turn is running and must remain valid if late
-  or duplicated.
+- A loaded recipient with no turn running, including one stopped in
+  `systemError`, gets an empty turn. Use `--notify-active` if a busy recipient
+  should see the event during its current work.
+- An unloaded recipient stays pending. Add `--resume` for an event if this
+  server should load the thread. That can continue an active goal immediately.
+  Cold loads reuse threadctl's remembered overrides. Use `--config-file FILE`
+  for a job-specific snapshot or `--no-recovery` to bypass the record.
+- Use `--input MESSAGE` only for deliberate user-role instructions that remain
+  valid later. Name the sender if the reader could mistake them for human
+  input. Positional message text also selects user input. This path requires
+  a loaded, stopped recipient.
 
-```sh
-codex-wakectl add cmd --to WORKER \
-  --input "Continue from done.txt and complete the next step." -- \
-  test -f done.txt
-```
-
-For a correction to active work, use native messaging or threadctl `send` when
-its skill is available. Do not schedule such intervention speculatively.
-
-## Run And Manage Jobs
-
-Process the queue once or install the recurring user timer:
+## Verify delivery
 
 ```sh
-codex-wakectl run
-codex-wakectl systemd install --interval 30s
-codex-wakectl list
+codex-wakectl show JOB_ID
+codex-wakectl list --to THREAD_ID
 codex-wakectl cancel JOB_ID
 ```
 
-Synchronously gate a script without creating a wake job:
+`show` includes finished jobs. Use `--json` for structured details. Event
+injection and turn start are separate. Check the recorded delivery mode and
+read any result through a native handle, history, or a shared artifact.
+An `uncertain` job stops retrying. Check the target before scheduling again.
 
-```sh
-codex-wakectl wait goal WORKER --status complete,blocked --max-wait 30m
-codex-wakectl wait stop WORKER --max-wait 30m
-```
-
-Do not wrap a terminal process already owned by this turn with `wait cmd`; poll
-that original process directly.
-
-## Delivery Boundaries
-
-- A scheduled event is an agent message, not a system instruction or user
-  message. It remains in history and can be compacted with other context.
-- Event injection and empty turn start are separate requests. Treat the
-  recorded delivery mode as authoritative when activity wins that race.
-- An event or input may be late or duplicated. An ambiguous outcome becomes
-  `uncertain` and requires inspection; it is not retried automatically.
-- A not-loaded target remains pending unless the event uses `--resume`.
-- A wake does not return the target's result. Retrieve results through a native
-  handle, thread history, or a shared artifact.
-
-Label explicit `--input` naturally when the target could mistake it for direct
-human input. A label adds context, not authority.
-
-## Condition Boundaries
-
-Command predicates may run many times with discarded output. Keep them cheap,
-side-effect free, and level-triggered: success should remain true until the wake
-is handled. When detection needs state, backoff, diagnostics, or expensive
-work, use a separate watcher and let wakectl test its durable result.
-
-For an unattended wait whose failure would require user recovery, schedule a
-separate time wake for a Codex thread that can inspect and repair it. Record both job
-ids and cancel the remaining job after either path is handled.
-
-The default queue is shared by the host user. Inspect identity and ownership
-before canceling a job. Use `--json` when another program will parse output.
+The queue is shared by the host user. Check ownership before canceling.
+`run` processes ready jobs across the queue. Check the existing runner before
+setting one up with `codex-wakectl systemd install --interval 30s`.
 
 ## References
 
