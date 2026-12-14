@@ -1,7 +1,7 @@
 {
   "name": "codex-limitctl",
-  "version": "0.2.13",
-  "description": "Codex skill for inspecting subscription limits and usage signals.",
+  "version": "0.2.14",
+  "description": "Check Codex subscription limits and usage.",
   "author": {
     "name": "ustas-eth"
   },
@@ -17,8 +17,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Codex Limitctl",
-    "shortDescription": "Inspect Codex limits and usage signals",
-    "longDescription": "Codex Limitctl provides workflow guidance for current subscription capacity, daily account token activity, local rate-limit history, local thread activity, and capacity predicates.",
+    "shortDescription": "Check Codex subscription limits and usage",
+    "longDescription": "See remaining capacity and renewal times, check a threshold or compare account trends with activity recorded by local threads.",
     "developerName": "ustas-eth",
     "category": "Productivity",
     "capabilities": [
@@ -28,6 +28,6 @@
       "Local thread activity",
       "Capacity predicates"
     ],
-    "defaultPrompt": "Use $codex-limitctl to inspect Codex subscription limits or usage signals."
+    "defaultPrompt": "Use $codex-limitctl to show current Codex subscription capacity and renewal times."
   }
 }

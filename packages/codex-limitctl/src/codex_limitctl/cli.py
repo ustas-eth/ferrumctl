@@ -260,7 +260,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_options(listing, defaults=False)
     listing.set_defaults(func=cmd_list)
 
-    test = sub.add_parser("test", help="test remaining capacity")
+    test = sub.add_parser(
+        "test",
+        help="check a remaining percentage by exit status",
+        description=(
+            "Check one account window. Exits 0 if the condition holds, 1 if false, "
+            "or 2 on missing data or error. Use --json to also print the decision and window."
+        ),
+    )
     test.add_argument("limit_id", help="backend limit id")
     test.add_argument(
         "--window",
@@ -291,7 +298,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_options(usage, defaults=False)
     usage.set_defaults(func=cmd_usage)
 
-    history = sub.add_parser("history", help="list local rate-limit observations")
+    history = sub.add_parser(
+        "history",
+        help="list account snapshots from local threads",
+        description="Each thread observed a shared account window. Changes can reflect work elsewhere.",
+    )
     history.add_argument("limit_id", nargs="?", help="optional backend limit id")
     history.add_argument(
         "--window",
@@ -301,7 +312,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_rollout_options(history, default_since="7d")
     history.set_defaults(func=cmd_history)
 
-    activity = sub.add_parser("activity", help="summarize local thread token activity")
+    activity = sub.add_parser(
+        "activity",
+        help="summarize local thread token activity",
+        description=(
+            "Compare local thread activity. Input includes cached input and output "
+            "includes reasoning. These counts cannot attribute account percentages."
+        ),
+    )
     add_rollout_options(activity, default_since="24h")
     activity.set_defaults(func=cmd_activity)
     return parser
