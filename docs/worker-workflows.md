@@ -31,18 +31,21 @@ codex-wakectl add goal "$SELF" --tokens-left-lte 300000 \
 
 ## Coordinator And Worker
 
-Arm the coordinator's later attention before activating the worker's goal:
+When a worker may already have a goal, create the new assignment paused.
+Bind the watch to that assignment before activating it.
 
 ```sh
 MAIN=${CODEX_THREAD_ID:?CODEX_THREAD_ID is not set}
 WORKER=$(codex-threadctl create --cwd "$PWD")
 
+codex-goalctl replace "$WORKER" \
+  "Review this package and mark the goal complete." --status paused --token-budget 500000
+
 codex-wakectl add goal "$WORKER" \
   --status complete,blocked,budgetLimited,usageLimited \
   --to "$MAIN"
 
-codex-goalctl replace "$WORKER" \
-  "Review this package and mark the goal complete." --token-budget 500000
+codex-goalctl update "$WORKER" --status active
 ```
 
 Omit layers that are not needed. `create` makes a persisted root with no native
@@ -51,14 +54,17 @@ current session should own the worker and direct external control is
 unnecessary. Native waiting can replace the wake only when the coordinator
 should remain active.
 
-The budget here is an example, not a default. Choose it for the assignment;
-omitting a budget leaves the goal unbounded. Goalctl automatically uses the
-default server when it holds the worker. Setting an active goal there may start
-work immediately. If inspection shows that work still needs starting, use
+For a fresh worker with no goal, a watch can also bind to the first goal
+it observes. An existing watch follows the goal's creation timestamp.
+Codex reports whole seconds, so replacements within a second can look alike.
+
+Choose a budget for the work. Codex can apply a configured maximum when the
+budget is omitted. Goalctl uses the default server when it holds the worker.
+Setting an active goal there may start work immediately. If the worker
+still needs starting after inspection, use
 `codex-threadctl wake "$WORKER" --resume`. If creation used a configuration
 file, threadctl reuses its remembered supplementary overrides on cold loading;
-a loaded worker keeps its settings. A watcher can be registered before a goal
-exists.
+a loaded worker keeps its settings.
 
 Later edits use the same automatic routing:
 
@@ -69,7 +75,7 @@ codex-goalctl update "$WORKER" --token-budget 750000
 After the event, inspect each relevant state separately:
 
 ```sh
-codex-goalctl get "$WORKER"
+codex-goalctl get "$WORKER" --json
 codex-threadctl inspect "$WORKER"
 ```
 
@@ -148,31 +154,28 @@ If reactivation does not start work, `wake --resume` can continue from the goal.
 
 ## Worker And Reviewer
 
-To insert a reviewer, create the worker but defer its goal assignment. Replace
-the direct worker-to-coordinator watch with this chain, then activate the worker
-as above:
+For a single review turn, stage the worker's goal with `--status paused` as
+above. Use this chain in place of the direct watch. Give the reviewer its
+question before the worker starts so the event can be brief.
 
 ```sh
 REVIEWER=$(codex-threadctl create --cwd "$PWD")
 
-codex-goalctl replace "$REVIEWER" \
-  "Review thread $WORKER and its changes, report findings, and mark this goal complete." \
-  --standalone
+codex-threadctl send "$REVIEWER" --from "$MAIN" \
+  "When the worker stops, check thread $WORKER and its changes. Report findings or blockers."
 
+codex-wakectl add stop "$REVIEWER" --to "$MAIN"
 codex-wakectl add goal "$WORKER" \
   --status complete,blocked,budgetLimited,usageLimited \
   --to "$REVIEWER"
 
-codex-wakectl add goal "$REVIEWER" \
-  --status complete,blocked,budgetLimited,usageLimited \
-  --to "$MAIN"
+codex-goalctl update "$WORKER" --status active
 ```
 
-Here `--standalone` stages a goal for the stopped reviewer without starting it;
-the worker's eventual event restores its attention. The reviewer can inspect
-the worker through its thread id and examine its work, then leave its result
-in its own final response. Main retrieves that response
-through the native handle or retained thread history.
+The worker's goal status triggers the review. Its final turn may still be
+running. If the review depends on that turn ending, watch the relevant turn
+instead. The reviewer's turn ending brings the coordinator back to inspect
+the outcome, including a possible interruption or failure.
 
 ## Standalone Sessions
 
