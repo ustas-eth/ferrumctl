@@ -1,182 +1,86 @@
 # codex-threadctl
 
-`codex-threadctl` creates, discovers, inspects, and controls Codex threads
-through a shared `codex app-server`.
-
-Use it to create an independently controlled worker, find stored sessions and
-spawned threads, inspect recent work and retained messages, or apply immediate
-control through a thread id or canonical task name such as `/root/reviewer`.
-Goal editing and scheduled wakes belong to separate commands.
+Start a Codex worker in the background, check what it did, and come back to
+any earlier answer. The worker gets its own thread id. Another agent or a
+shell script can use that id to pick up supervision later.
 
 ## Install
 
-From the `ferrumctl` root:
+From the ferrumctl repository root, run `uv tool install ./packages/codex-threadctl`.
+From this package directory, run `uv tool install .`.
 
-```sh
-uv tool install ./packages/codex-threadctl
-```
+## Try it
 
-From this package directory:
-
-```sh
-uv tool install .
-```
-
-## Setup
-
-Run one app-server, then start or resume Codex sessions through it:
+Keep a Codex app-server running in one terminal. If you already have one at
+`unix://`, use it.
 
 ```sh
 codex app-server --listen unix://
-codex --remote unix://
-codex-threadctl loaded
 ```
 
-## Examples
-
-Create a persisted root worker for direct control by another thread or host
-process:
+In a second terminal, change to the project directory. This example creates
+an independent worker and asks for a review. Use a sender label in a shell.
+Inside Codex, `send` defaults to the calling thread's id.
 
 ```sh
 WORKER=$(codex-threadctl create --cwd "$PWD")
-codex-threadctl send "$WORKER" \
-  "Review this package and report your findings." --wake
+codex-threadctl send "$WORKER" "Review the latest changes and report findings." --from coordinator --wake
+codex-threadctl inspect "$WORKER" --brief
 ```
 
-The command prints only the new thread id and does not start a turn. It writes a
-short `threadctl` advisory item so the thread is persisted before its first
-turn. The worker is independent: it has no native parent handle or automatic
-result return. Use the thread id to assign optional goal state, schedule
-attention, inspect work, or retrieve its response.
-
-The selected app-server supplies the model, reasoning, context, and permission
-defaults. Settings on the Codex session that runs the command do not carry over.
-When the assignment requires another model, pass its model id:
+`create` prints the thread id and leaves the worker stopped. `send` delivers an
+agent message. Adding `--wake` asks a stopped worker to act on it. The worker
+keeps its answer in its own conversation. Open a Codex terminal on that server
+with `codex --remote unix://` or read the conversation from the command line.
 
 ```sh
-WORKER=$(codex-threadctl create --cwd "$PWD" \
-  --model MODEL_ID --effort high)
+codex-threadctl messages "$WORKER" --limit 5
+codex-threadctl message "$WORKER" TURN_ID ITEM_ID
 ```
 
-Add `--model-provider` only when it differs from the server default. A native
-subagent role name is not a model id, and `create` does not apply that role's
-configuration. For other worker-specific settings, such as skill selection or
-context size, pass a native Codex TOML file:
+The preview shows both ids needed for a full answer. To find a worker again,
+use `codex-threadctl list` or `codex-threadctl search "decision text"`.
+
+## Choose how the worker runs
+
+The app-server supplies defaults. To choose a different model, pass its id
+with `--model` and select `--effort` if needed. For a worker authorized to edit
+the workspace without waiting for approvals, use this creation command.
 
 ```sh
-WORKER=$(codex-threadctl create --cwd "$PWD" --config-file ./worker.toml)
+WORKER=$(codex-threadctl create --cwd "$PWD" --approval-policy never --sandbox workspace-write)
 ```
 
-Explicit flags override file values. Threadctl remembers supplementary settings
-for later `wake --resume` calls, while Codex preserves native model and permission
-selections. See [remembered recovery settings](docs/recovery-settings.md) and
-[creation and resume configuration](docs/lifecycle-control.md#creation-and-resume-configuration)
-for a skill-selection example and the configuration boundaries.
+Use `--permission-profile NAME` for an existing filesystem and network policy.
+For settings such as skill selection or context size, pass `--config-file FILE`
+with Codex TOML. Explicit flags win. Use `create --json` to see the settings
+returned by the server.
 
-Change a loaded worker's model or effort for subsequent turns without sending
-instructions or starting work:
+## Continue work
 
 ```sh
-codex-threadctl configure "$WORKER" --model MODEL_ID --effort high
+codex-threadctl status "$WORKER"
+codex-threadctl wake "$WORKER" --resume
 ```
 
-For an unattended worker whose authorized work is confined to the workspace,
-the following combination rejects operations outside the sandbox instead of
-waiting for an approval client:
+`wake` continues from existing context without adding a message. An active
+worker keeps running. `--resume` permits loading a stored thread on this
+server, which can continue an active goal immediately. Threadctl reuses
+remembered configuration overrides during that load.
 
-```sh
-WORKER=$(codex-threadctl create --cwd "$PWD" \
-  --approval-policy never --sandbox workspace-write)
-```
+Native subagents have their own ownership rules. `agents` lists a tree and
+`inspect /root/reviewer` reads a member's work. Control a parent-owned v2 child
+through its parent. Create an independent worker when several callers need
+direct control.
 
-`--permission-profile NAME` selects a named Codex filesystem and network policy
-defined in a user or project configuration layer applicable to `--cwd`. A
-running app-server loads it for the creation request; it is not a Codex
-configuration profile or native agent role, and an unknown name is rejected.
+## More detail
 
-For a worker separately authorized for unrestricted host access:
-
-```sh
-WORKER=$(codex-threadctl create --cwd "$PWD" \
-  --dangerously-bypass-approvals-and-sandbox)
-```
-
-See `docs/lifecycle-control.md` for the option combinations and unattended-worker
-tradeoffs.
-
-Find a thread and inspect its current state:
-
-```sh
-codex-threadctl list --limit 10
-codex-threadctl list --parent THREAD_ID --sort created --limit 5
-codex-threadctl search "decision text" --limit 10
-codex-threadctl inspect THREAD_ID
-```
-
-List a spawned-agent tree or address a member by its canonical task name:
-
-```sh
-codex-threadctl agents
-codex-threadctl inspect /root/reviewer
-codex-threadctl resolve /root/reviewer
-```
-
-`CODEX_THREAD_ID` scopes canonical task names beginning with `/root` to the
-current tree. Outside that tree, pass `--tree THREAD_ID`. Task names are reusable
-routing aliases; `resolve` prints the stable thread id.
-
-Retrieve retained activity or one exact message:
-
-```sh
-codex-threadctl items THREAD_ID --limit 10
-codex-threadctl messages THREAD_ID --limit 10
-codex-threadctl message THREAD_ID TURN_ID ITEM_ID
-```
-
-Send agent communication without presenting it as human input. Add `--wake`
-when a stopped recipient should act:
-
-```sh
-codex-threadctl send THREAD_ID "The failing test points to the retry boundary."
-codex-threadctl send THREAD_ID "Please review the latest changes." --wake
-```
-
-To continue retained work without a message, use `wake`. `--resume` permits
-loading when needed; an already active thread keeps running. A new turn after
-`systemError` can still fail on the same underlying problem:
-
-```sh
-codex-threadctl wake THREAD_ID --resume
-```
-
-When a native subagent tool returns canonical task names, the parent retains
-ownership of its v2 children. Threadctl can inspect them by task name, but
-current Codex rejects direct `input`, `wake`, and `send`. Create an
-independent root instead when external direct control is required.
-
-Other immediate operations include resuming persisted state, interrupting one
-turn, and inspecting or terminating a tracked terminal process:
-
-```sh
-codex-threadctl load THREAD_ID --continue-goal
-codex-threadctl interrupt THREAD_ID TURN_ID --wait
-codex-threadctl terminals THREAD_ID
-codex-threadctl terminate-terminal THREAD_ID PROCESS_ID --item ITEM_ID
-```
-
-Use `input THREAD_ID "TEXT"` for deliberate user input, adding `--turn TURN_ID`
-to steer an exact active turn. The older `start`, `steer`, `notify`, and `resume`
-commands retain their behavior for existing callers. Use `--json` for exact
-outcomes: message acceptance, wake confirmation, and cold loading are reported
-separately.
-
-More detail:
-
-- [docs/observation-semantics.md](docs/observation-semantics.md)
-- [docs/materialized-history.md](docs/materialized-history.md)
-- [docs/lifecycle-control.md](docs/lifecycle-control.md)
-- [docs/permission-profiles.md](docs/permission-profiles.md)
-- [docs/agent-trees.md](docs/agent-trees.md)
+- [Thread control, configuration and delivery outcomes](docs/lifecycle-control.md)
+- [Remembered settings on resume](docs/recovery-settings.md)
+- [Permission profiles](docs/permission-profiles.md)
+- [Thread status, goal and context readings](docs/observation-semantics.md)
+- [Messages, activities and history ranges](docs/materialized-history.md)
+- [Native agent trees](docs/agent-trees.md)
 
 ## Codex Skill
 

@@ -243,10 +243,6 @@ reconciliation. The materialized conversation view may assign its own item
 locator, so use the notice text or raw rollout when that original id must be
 found later.
 
-Explicit `--item-id` values are passed through unchanged. Use native-style ids
-for locally authored messages: other formats may be accepted on injection but
-rejected by the model backend during a WebSocket continuation.
-
 The text can be a complete report, question, request, or correction. Hierarchy
 does not change its role: a coordinator's message and a worker's report are both
 agent communication. When a stream is the chosen durable exchange, a message
@@ -278,10 +274,12 @@ A later response or state change does not reveal which channel prompted it.
 When transport choice matters, verify the operation that was actually submitted
 rather than inferring it from the recipient's behavior.
 
-`send --wake` follows accepted injection with an empty wake. JSON separates
+`send --wake` checks whether an empty wake is needed after acceptance. JSON separates
 `messageOutcome: accepted`, its `itemId`, and the nested `wake` result. A failed
 or unconfirmed wake produces `outcome: partial` and nonzero exit status without
-undoing or resending the message. If injection itself is uncertain, no wake is
+undoing or resending the message. Plain output includes `message=accepted`.
+After checking the recipient, a separate `wake` can request attention without
+duplicating the report. If injection itself is uncertain, no wake is
 attempted. Reconcile the agent-message id before repeating the send.
 
 ## Empty Wake

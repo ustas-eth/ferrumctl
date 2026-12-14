@@ -49,7 +49,16 @@ def turn_line(label: str, turn: dict[str, Any]) -> str:
     return "\t".join(fields)
 
 
-def item_line(item: dict[str, Any]) -> str:
+def preview(value: Any) -> str:
+    """Bound long message, goal and diagnostic fields in plain brief output."""
+    text = value if isinstance(value, str) else quoted(value)
+    if len(text) <= 240:
+        return quoted(text) if isinstance(value, str) else text
+    return quoted(text[:237] + "...") + "\ttruncated"
+
+
+def item_line(item: dict[str, Any], *, brief: bool = False) -> str:
+    render = preview if brief else quoted
     kind = item["type"]
     status = item.get("status")
     label = kind + (f":{status}" if status else "")
@@ -95,22 +104,25 @@ def item_line(item: dict[str, Any]) -> str:
 
     fields = [label]
     if value is not None:
-        fields.append(quoted(value))
+        fields.append(render(value))
+    if brief and item.get("id") is not None:
+        fields.append(f"item={item['id']}")
     if item.get("durationMs") is not None:
         fields.append(f"duration={duration_label(item['durationMs'])}")
     if kind == "commandExecution":
         if item.get("exitCode") is not None:
             fields.append(f"exit={item['exitCode']}")
         if item.get("cwd") is not None:
-            fields.append(f"cwd={quoted(item['cwd'])}")
+            fields.append(f"cwd={render(item['cwd'])}")
     elif kind == "mcpToolCall" and item.get("error") is not None:
-        fields.append(f"error={quoted(item['error'])}")
+        fields.append(f"error={render(item['error'])}")
     elif kind == "dynamicToolCall" and item.get("success") is not None:
         fields.append(f"success={str(item['success']).lower()}")
     return "\t".join(fields)
 
 
-def format_inspection(inspection: dict[str, Any]) -> str:
+def format_inspection(inspection: dict[str, Any], *, brief: bool = False) -> str:
+    render = preview if brief else quoted
     thread = inspection["thread"]
     status = thread.get("status") or {"type": "unknown"}
     loaded = "loaded" if thread.get("loaded") else "not-loaded"
@@ -138,7 +150,7 @@ def format_inspection(inspection: dict[str, Any]) -> str:
     }
     if metadata:
         lines.append(
-            "meta\t" + "\t".join(f"{key}={quoted(value)}" for key, value in metadata.items())
+            "meta\t" + "\t".join(f"{key}={render(value)}" for key, value in metadata.items())
         )
     flags = status.get("activeFlags") or []
     if flags:
@@ -159,10 +171,10 @@ def format_inspection(inspection: dict[str, Any]) -> str:
             f"effort={recorded.get('reasoningEffort') or '-'}",
             f"profile={profile.get('id') or '-'}",
             f"approval={recorded.get('approvalPolicy') or '-'}",
-            f"network={quoted(network)}",
+            f"network={render(network)}",
         ]))
     elif inspection.get("recordedSettingsError"):
-        lines.append("recorded-settings\tunavailable\t" + quoted(inspection["recordedSettingsError"]))
+        lines.append("recorded-settings\tunavailable\t" + render(inspection["recordedSettingsError"]))
 
     context = inspection.get("context")
     if context is not None:
@@ -179,7 +191,7 @@ def format_inspection(inspection: dict[str, Any]) -> str:
             )
         )
     elif inspection.get("contextError"):
-        lines.append(f"context\tunavailable\t{quoted(inspection['contextError'])}")
+        lines.append(f"context\tunavailable\t{render(inspection['contextError'])}")
     compaction = inspection.get("compaction")
     if compaction is not None:
         window = compaction.get("windowNumber")
@@ -196,7 +208,7 @@ def format_inspection(inspection: dict[str, Any]) -> str:
 
     goal = inspection.get("goal")
     if inspection.get("goalError"):
-        lines.append(f"goal\tunavailable\t{quoted(inspection['goalError'])}")
+        lines.append(f"goal\tunavailable\t{render(inspection['goalError'])}")
     elif goal is None:
         lines.append("goal\tnone")
     else:
@@ -211,7 +223,7 @@ def format_inspection(inspection: dict[str, Any]) -> str:
                 ]
             )
         )
-        lines.append(f"objective\t{quoted(goal.get('objective', ''))}")
+        lines.append(f"objective\t{render(goal.get('objective', ''))}")
 
     if inspection.get("historyError"):
         lines.append(
@@ -219,26 +231,26 @@ def format_inspection(inspection: dict[str, Any]) -> str:
                 [
                     "history",
                     str(inspection.get("historyBackend") or "unknown"),
-                    quoted(inspection["historyError"]),
+                    render(inspection["historyError"]),
                 ]
             )
         )
     lines.extend(
-        f"recent:{item_line(item)}" for item in inspection.get("recentItems", [])
+        f"recent:{item_line(item, brief=brief)}" for item in inspection.get("recentItems", [])
     )
 
     latest = inspection.get("latestTurn")
     if latest is not None:
         lines.append(turn_line("latest", latest))
         if latest.get("error") is not None:
-            lines.append(f"latest:error\t{quoted(latest['error'])}")
-        lines.extend(item_line(item) for item in latest.get("items", []))
+            lines.append(f"latest:error\t{render(latest['error'])}")
+        lines.extend(item_line(item, brief=brief) for item in latest.get("items", []))
     previous = inspection.get("previousTurn")
     if previous is not None:
         lines.append(turn_line("previous", previous))
         if previous.get("error") is not None:
-            lines.append(f"previous:error\t{quoted(previous['error'])}")
-        lines.extend(f"previous:{item_line(item)}" for item in previous.get("items", []))
+            lines.append(f"previous:error\t{render(previous['error'])}")
+        lines.extend(f"previous:{item_line(item, brief=brief)}" for item in previous.get("items", []))
     return "\n".join(lines)
 
 

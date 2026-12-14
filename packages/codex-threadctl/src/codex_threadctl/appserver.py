@@ -1040,8 +1040,9 @@ async def wake_thread(
     *,
     confirmation_timeout: float | None = None,
 ) -> dict[str, Any]:
+    unloaded = "use wake --resume if this server should load the thread and continue work"
     if thread_id not in await list_loaded(app):
-        return wake_result(thread_id, "notLoaded")
+        return wake_result(thread_id, "notLoaded", reason=unloaded)
 
     status = await get_thread_status(app, thread_id)
     name = status_name(status)
@@ -1058,7 +1059,7 @@ async def wake_thread(
             observed_status=name,
         )
     if name == "notLoaded":
-        return wake_result(thread_id, "notLoaded", observed_status=name)
+        return wake_result(thread_id, "notLoaded", observed_status=name, reason=unloaded)
     if not can_start_turn(name):
         return wake_result(
             thread_id,

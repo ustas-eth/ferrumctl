@@ -59,6 +59,25 @@ class FormattingTests(unittest.TestCase):
         inspection["goal"]["tokenBudget"] = None
         self.assertIn("budget=unbounded", formatting.format_inspection(inspection))
 
+    def test_brief_inspection_keeps_locators_and_leaves_exact_text_available(self):
+        text = "first line\n" + ("large response " * 1000) + "last line"
+        inspection = {
+            "thread": {"id": "worker", "loaded": True},
+            "goal": {"status": "active", "objective": text},
+            "latestTurn": {
+                "id": "turn", "status": "completed", "error": {"message": text},
+                "items": [{"type": "agentMessage", "id": "reply", "text": text}],
+            },
+        }
+        brief = formatting.format_inspection(inspection, brief=True)
+        self.assertLess(len(brief), 1200)
+        self.assertEqual(brief.count("\ttruncated"), 3)
+        self.assertIn("item=reply", brief)
+        self.assertIn("turn", brief)
+        self.assertNotIn("last line", brief)
+        self.assertIn("last line", formatting.format_inspection(inspection))
+        self.assertEqual(inspection["latestTurn"]["items"][0]["text"], text)
+
     def test_message_preview_is_single_line_and_bounded(self):
         preview = formatting.message_preview("first\n" + "x" * 200)
         self.assertNotIn("\n", preview)
