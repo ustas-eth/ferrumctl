@@ -1,7 +1,7 @@
 import io
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from codex_threadctl import attention, communication_commands, parser
@@ -210,6 +210,17 @@ class AttentionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class CommunicationCommandTests(unittest.IsolatedAsyncioTestCase):
+    def test_blank_explicit_turn_or_author_cannot_select_a_different_action(self):
+        for argv in (
+            ["input", "thread", "work", "--turn", ""],
+            ["send", "thread", "work", "--from", ""],
+            ["notify", "thread", "work", "--from", " "],
+            ["steer", "thread", "", "work"],
+        ):
+            with self.subTest(argv=argv), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    parser.build_parser().parse_args(argv)
+
     async def test_input_selects_start_or_exact_steer_and_reports_user_role(self):
         for flags in ([], ["--turn", "submission"]):
             app = CommunicationApp()
@@ -232,13 +243,31 @@ class CommunicationCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(output.getvalue())["messageOutcome"], "accepted")
         self.assertIn("itemId", json.loads(output.getvalue()))
 
+    async def test_plain_partial_says_which_action_succeeded(self):
+        args = parser.build_parser().parse_args(
+            ["send", "thread", "Report", "--from", "peer", "--wake"]
+        )
+        with (
+            mock.patch.object(communication_commands, "AppServer", return_value=FakeContext(CommunicationApp())),
+            mock.patch.object(attention, "wake_thread", return_value={"outcome": "uncertain"}),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as error,
+        ):
+            self.assertEqual(await args.func(args), 1)
+        self.assertIn("message=accepted", output.getvalue())
+        self.assertIn("wake=uncertain", output.getvalue())
+        self.assertIn("wake alone", error.getvalue())
+
     async def test_invalid_combinations_fail_before_connecting(self):
-        for flags in (["--resume"], ["--config-file", "/missing"]):
+        for flags in (["--resume"], ["--config-file", "/missing"], ["--no-recovery"]):
             args = parser.build_parser().parse_args(["send", "thread", "Report", *flags])
             with mock.patch.object(communication_commands, "AppServer") as server:
                 with self.assertRaises(ThreadctlError):
                     await args.func(args)
                 server.assert_not_called()
+        args = parser.build_parser().parse_args(["wake", "thread", "--no-recovery"])
+        with self.assertRaisesRegex(ThreadctlError, "requires --resume"):
+            await args.func(args)
 
     def test_load_and_resume_share_implementation(self):
         canonical = parser.build_parser().parse_args(["load", "thread", "--continue-goal"])

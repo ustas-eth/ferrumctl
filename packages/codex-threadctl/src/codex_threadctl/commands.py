@@ -390,7 +390,7 @@ async def cmd_inspect(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(inspection, indent=2))
     else:
-        print(format_inspection(inspection))
+        print(format_inspection(inspection, brief=args.brief))
     return 0
 
 
@@ -535,6 +535,8 @@ async def cmd_notify(args: argparse.Namespace) -> int:
 async def cmd_wake(args: argparse.Namespace) -> int:
     if args.config_file and not args.resume:
         raise ThreadctlError("--config-file requires --resume")
+    if args.no_recovery and not args.resume:
+        raise ThreadctlError("--no-recovery requires --resume")
     config = read_config_file(args.config_file)
     async with AppServer(args.endpoint, args.timeout) as app:
         thread_id = await resolve_thread_reference(
@@ -542,10 +544,12 @@ async def cmd_wake(args: argparse.Namespace) -> int:
             args.thread_id,
             tree_thread_id=args.tree,
         )
-        result = (await wake_with_resume(
-            app, thread_id, config, recovery_state=None if args.no_recovery else args.state,
-        )
-                  if args.resume else await wake_thread(app, thread_id))
+        if args.resume:
+            result = await wake_with_resume(
+                app, thread_id, config, recovery_state=None if args.no_recovery else args.state,
+            )
+        else:
+            result = await wake_thread(app, thread_id)
     if args.json:
         print(json.dumps(result, indent=2))
     else:

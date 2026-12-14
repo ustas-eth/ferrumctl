@@ -10,6 +10,21 @@ from codex_goalctl import appserver, cli
 
 
 class ParseTests(unittest.TestCase):
+    def test_invalid_environment_timeout_is_a_usage_error(self) -> None:
+        with mock.patch.dict("os.environ", {"CODEX_GOALCTL_TIMEOUT": "nan"}):
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    cli.main(["get", "thread"])
+        self.assertIn("--timeout", stderr.getvalue())
+
+    def test_out_of_range_budget_fails_before_connecting_or_clearing(self) -> None:
+        with mock.patch.object(cli, "connect_appserver") as connect:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    cli.main(["replace", "thread", "work", "--token-budget", str(2**63)])
+            connect.assert_not_called()
+        self.assertIn("64-bit", stderr.getvalue())
+
     def test_timeout_must_be_positive(self) -> None:
         self.assertEqual(cli.positive_float("1.5"), 1.5)
         for value in ("0", "nan", "inf", "-inf"):
@@ -51,7 +66,7 @@ class ParseTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(SystemExit, "0"):
                 cli.build_parser().parse_args(["--version"])
-        self.assertEqual(output.getvalue(), "codex-goalctl 0.2.3\n")
+        self.assertEqual(output.getvalue(), "codex-goalctl 0.2.4\n")
 
     def test_endpoint_option_and_environment(self) -> None:
         with mock.patch.dict("os.environ", {"CODEX_GOALCTL_ENDPOINT": "unix://"}):
@@ -95,6 +110,33 @@ class FakeApp:
 
 
 class GoalCommandTests(unittest.TestCase):
+    def test_replace_reconciles_the_failed_step_without_repeating_mutations(self) -> None:
+        for responses, expected in [
+            ([{}], "clear unconfirmed, replacement not sent"),
+            ([{"cleared": "true"}], "clear unconfirmed, replacement not sent"),
+            ([{"cleared": False}, cli.GoalctlError("timeout")], "no previous goal"),
+            ([{"cleared": True}, BrokenPipeError("closed")], "previous goal cleared"),
+            ([{"cleared": True}, {"goal": None}], "previous goal cleared"),
+        ]:
+            with self.subTest(responses=responses):
+                app = FakeApp()
+                app.request = mock.Mock(side_effect=responses)
+                with mock.patch.object(cli, "connect_appserver", return_value=app):
+                    with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        self.assertEqual(cli.main(["replace", "thread", "fresh", "--json"]), 1)
+                self.assertIn(expected, stderr.getvalue())
+                self.assertIn("get thread --json", stderr.getvalue())
+                self.assertEqual(app.request.call_count, len(responses))
+                self.assertTrue(app.closed)
+
+    def test_missing_goal_field_is_distinct_from_no_goal(self) -> None:
+        with mock.patch.object(cli, "appserver_request", side_effect=[{}, {"goal": None}]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["get", "thread", "--json"]), 1)
+            with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(cli.main(["get", "thread", "--json"]), 0)
+                self.assertIn('"goal": null', stdout.getvalue())
+
     def test_parent_owned_goal_write_has_actionable_error(self) -> None:
         app = object.__new__(appserver.AppServer)
         app.next_id = 1

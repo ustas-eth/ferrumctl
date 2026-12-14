@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from codex_threadctl.appserver import create_thread, list_thread_turns
+from codex_threadctl.attention import send_message
 from codex_threadctl.config_input import read_config_file
 from codex_threadctl.recovery import read_recovery
 from codex_wakectl import commands, parser, state
@@ -104,6 +105,11 @@ class NativeDeliveryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("alpha-smoke", catalogs[-1])
                     self.assertIn("beta-smoke", catalogs[-1])
 
+                    # Stage the assignment in agent context before the scheduled event.
+                    # A successful delivery alone does not show what the first request saw.
+                    before = len(backend.requests)
+                    task = "Check the parser review and report any blockers."
+                    await send_message(server, target, "coordinator", task)
                     # A different saved config must not reconfigure an already loaded worker.
                     config_path.write_text('model_reasoning_effort = "high"')
                     with contextlib.redirect_stdout(io.StringIO()):
@@ -111,6 +117,10 @@ class NativeDeliveryTests(unittest.IsolatedAsyncioTestCase):
                     fired = await run_queue(server)
                     self.assertEqual(fired["loading"], {"outcome": "alreadyLoaded", "configSubmitted": False})
                     await stopped(server, fired["turnId"])
+                    self.assertEqual(len(backend.requests), before + 1)
+                    request = json.dumps(backend.requests[before]["input"])
+                    self.assertIn(task, request)
+                    self.assertIn("Scheduled event " + fired["id"], request)
                     self.assertEqual(backend.requests[-1]["reasoning"]["effort"], "low")
 
                 # Hold the resumed goal's model request to exercise active delivery deterministically.

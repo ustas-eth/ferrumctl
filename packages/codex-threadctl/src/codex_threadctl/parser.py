@@ -84,25 +84,29 @@ def add_item_range_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--turn",
         metavar="TURN_ID",
+        type=nonempty_text,
         help="restrict results to one turn",
     )
     parser.add_argument(
         "--after",
+        type=nonempty_text,
         nargs=2,
         metavar=("TURN_ID", "ITEM_ID"),
-        help="start after this item",
+        help="read forward from this item (exclusive)",
     )
     parser.add_argument(
         "--before",
+        type=nonempty_text,
         nargs=2,
         metavar=("TURN_ID", "ITEM_ID"),
-        help="stop before this item",
+        help="end before this item (exclusive)",
     )
 
 
 def add_tree_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--tree",
+        type=nonempty_text,
         metavar="THREAD_ID",
         help=(
             "thread id that scopes canonical task name resolution "
@@ -154,20 +158,23 @@ def add_message_options(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="codex-threadctl",
-        description="Inspect and control app-server-backed Codex threads.",
-        epilog="Communication: send (agent), input (user), wake (no message). "
-               "Loading: load --continue-goal, or wake --resume. "
-               "Compatibility commands: notify, start, steer, resume.",
+        description="Inspect and control Codex threads on one app-server. "
+                    "Use send for agent messages, wake for attention alone, "
+                    "and input for deliberate user instructions.",
+        epilog="Run codex-threadctl COMMAND --help for options and behavior.",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {CLIENT_VERSION}"
     )
     add_global_options(parser, defaults=True)
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     create = sub.add_parser(
         "create",
         help="create an independently controlled root thread",
+        description="Create a persisted worker and print its id without starting a turn. "
+                    "Defaults come from the server, not the calling thread. "
+                    "Use --json to see returned settings.",
     )
     create.add_argument(
         "--config-file", type=nonempty_text,
@@ -197,7 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--approval-policy",
         choices=("untrusted", "on-request", "never"),
-        help="approval policy for the new thread; otherwise use configuration defaults",
+        help="approval behavior (never prevents prompts without granting access)",
     )
     permission_mode = create.add_mutually_exclusive_group()
     permission_mode.add_argument(
@@ -208,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     permission_mode.add_argument(
         "--permission-profile",
         type=nonempty_text,
-        help="configured permission profile for the new thread",
+        help="existing filesystem and network policy, distinct from a model or agent role",
     )
     permission_mode.add_argument(
         "--dangerously-bypass-approvals-and-sandbox",
@@ -302,7 +309,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_global_options(status, defaults=False)
     status.set_defaults(func=cmd_status)
 
-    inspect = sub.add_parser("inspect", help="show current state and recent activity")
+    inspect = sub.add_parser(
+        "inspect", help="show current state and recent activity",
+        description="Read thread state, goal, recent turns and local rollout observations. "
+                    "For a live status check alone use status.",
+    )
     inspect.add_argument("thread_id")
     add_tree_option(inspect)
     inspect.add_argument(
@@ -314,7 +325,7 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument(
         "--brief",
         action="store_true",
-        help="load only turn summaries, without command or tool activity",
+        help="request turn summaries without tool activity and preview long text (JSON keeps full values)",
     )
     inspect.add_argument(
         "--no-previous",
@@ -324,14 +335,19 @@ def build_parser() -> argparse.ArgumentParser:
     add_global_options(inspect, defaults=False)
     inspect.set_defaults(func=cmd_inspect)
 
-    messages = sub.add_parser("messages", help="list recent conversation messages")
+    messages = sub.add_parser(
+        "messages", help="preview recent user and agent messages",
+        description="Show the latest matches in chronological order. With --after, "
+                    "show the first matches after that item. Use --json for retained text "
+                    "or message THREAD_ID TURN_ID ITEM_ID to open one preview.",
+    )
     messages.add_argument("thread_id")
     add_tree_option(messages)
     messages.add_argument(
         "--limit",
         type=nonnegative_int,
         default=20,
-        help="messages to return; 0 scans the selected materialized history",
+        help="number of messages (default 20, 0 for the entire selected range)",
     )
     add_item_range_options(messages)
     add_global_options(messages, defaults=False)
@@ -339,7 +355,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     items = sub.add_parser(
         "items",
-        help="list compact materialized activity summaries",
+        help="list activity including messages, commands and compactions",
+        description="Show the latest matching items in chronological order. With --after, "
+                    "show the first matches after that item. Boundaries may have any type.",
     )
     items.add_argument("thread_id")
     add_tree_option(items)
@@ -349,13 +367,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="TYPE",
-        help="include this item type; repeat to include more",
+        type=nonempty_text,
+        help="filter by native type, e.g. contextCompaction or commandExecution (repeatable)",
     )
     items.add_argument(
         "--limit",
         type=nonnegative_int,
         default=20,
-        help="items to return; 0 scans the selected materialized history",
+        help="number of items (default 20, 0 for the entire selected range)",
     )
     add_item_range_options(items)
     add_global_options(items, defaults=False)
@@ -374,12 +393,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     send = sub.add_parser(
         "send", help="send agent context, optionally waking the target",
-        description="Send a report, question, or request as agent context, not user input. "
-                    "--wake requests attention if stopped; --resume requires --wake.",
+        description="Send a report, question or request as agent context. "
+                    "--wake also requests attention if stopped. If only the wake fails, "
+                    "inspect the recipient before retrying wake alone.",
     )
     send.add_argument("thread_id")
     add_message_options(send)
-    send.add_argument("--from", dest="author", help="author identity (default: CODEX_THREAD_ID)")
+    send.add_argument(
+        "--from", dest="author", type=nonempty_text, help="author identity (default: CODEX_THREAD_ID)",
+    )
     send.add_argument("--wake", action="store_true", help="also request attention if stopped")
     add_resume_options(send)
     add_tree_option(send)
@@ -393,14 +415,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     input_parser.add_argument("thread_id")
     add_message_options(input_parser)
-    input_parser.add_argument("--turn", help="expected active turn id; otherwise require a stopped thread")
+    input_parser.add_argument(
+        "--turn", type=nonempty_text, help="expected active turn id; otherwise require a stopped thread",
+    )
     add_tree_option(input_parser)
     add_global_options(input_parser, defaults=False)
     input_parser.set_defaults(func=cmd_input)
 
     start = sub.add_parser("start", help="compatibility: input without --turn (user role)")
     start.add_argument("thread_id", help="loaded thread in idle or systemError state")
-    start.add_argument("message")
+    start.add_argument("message", type=nonempty_text)
     add_tree_option(start)
     add_global_options(start, defaults=False)
     start.set_defaults(func=cmd_start)
@@ -413,6 +437,7 @@ def build_parser() -> argparse.ArgumentParser:
     notify.add_argument(
         "--from",
         dest="author",
+        type=nonempty_text,
         help="author identity (default: CODEX_THREAD_ID)",
     )
     notify.add_argument("message", type=nonempty_text, help="advisory notice text")
@@ -434,8 +459,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     steer = sub.add_parser("steer", help="compatibility: input --turn (user role)")
     steer.add_argument("thread_id")
-    steer.add_argument("turn_id")
-    steer.add_argument("message")
+    steer.add_argument("turn_id", type=nonempty_text)
+    steer.add_argument("message", type=nonempty_text)
     add_tree_option(steer)
     add_global_options(steer, defaults=False)
     steer.set_defaults(func=cmd_steer)

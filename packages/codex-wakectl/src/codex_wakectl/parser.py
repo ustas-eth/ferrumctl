@@ -9,6 +9,7 @@ from .commands import (
     cmd_list,
     cmd_moved,
     cmd_run,
+    cmd_show,
     cmd_systemd_install,
     cmd_systemd_uninstall,
     cmd_wait,
@@ -24,6 +25,7 @@ from .constants import (
     DEFAULT_LEASE_SECONDS,
     DEFAULT_SYSTEMD_INTERVAL_SECONDS,
     DEFAULT_TIMEOUT,
+    STATUS_VALUES,
 )
 from .parsing import (
     parse_at,
@@ -33,6 +35,12 @@ from .parsing import (
     parse_statuses,
 )
 from .state import default_state_path
+
+
+def thread_reference(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("expected a nonempty thread reference")
+    return value
 
 
 def add_global_options(
@@ -99,6 +107,7 @@ def add_target_action(
     parser.add_argument(
         "--to",
         dest="to_thread_id",
+        type=thread_reference,
         required=True,
         help="thread id or canonical task name to wake",
     )
@@ -106,7 +115,7 @@ def add_target_action(
         "--input",
         dest="input_message",
         metavar="MESSAGE",
-        help="send ordinary input instead of a scheduled event",
+        help="send user-role instructions when stopped (default: a short agent event)",
     )
     parser.add_argument(
         "--notify-active",
@@ -144,6 +153,7 @@ def add_target_action(
 def add_tree_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--tree",
+        type=thread_reference,
         metavar="THREAD_ID",
         help=(
             "thread id that scopes canonical task name resolution "
@@ -173,12 +183,30 @@ def add_goal_condition_options(
     parser.add_argument(
         "thread_id", help="goal thread id or canonical task name to watch"
     )
-    parser.add_argument("--status", type=parse_statuses, help="comma-separated goal statuses")
-    parser.add_argument("--tokens-left-lte", type=parse_positive_int)
-    parser.add_argument("--tokens-used-gte", type=parse_positive_int)
-    parser.add_argument("--tokens-used-every", type=parse_positive_int)
-    parser.add_argument("--time-used-gte", type=parse_duration)
-    parser.add_argument("--time-used-every", type=parse_duration)
+    parser.add_argument(
+        "--status", type=parse_statuses,
+        help="any of these comma-separated statuses: " + ", ".join(sorted(STATUS_VALUES)),
+    )
+    parser.add_argument(
+        "--tokens-left-lte", type=parse_positive_int,
+        help="at most this many goal tokens left (requires a budget)",
+    )
+    parser.add_argument(
+        "--tokens-used-gte", type=parse_positive_int,
+        help="at least this many goal tokens used",
+    )
+    parser.add_argument(
+        "--tokens-used-every", type=parse_positive_int,
+        help="each new goal token milestone",
+    )
+    parser.add_argument(
+        "--time-used-gte", type=parse_duration,
+        help="at least this much goal time used, e.g. 2h",
+    )
+    parser.add_argument(
+        "--time-used-every", type=parse_duration,
+        help="each new goal time milestone, e.g. 30m",
+    )
     if allow_max_fires:
         parser.add_argument(
             "--max-fires",
@@ -189,7 +217,13 @@ def add_goal_condition_options(
 
 
 def add_goal_condition_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    parser = sub.add_parser("goal", help="goal-state condition")
+    parser = sub.add_parser(
+        "goal", help="goal-state condition",
+        description=(
+            "Watch one assignment. Different predicates must all match. "
+            "Only --tokens-used-every and --time-used-every repeat."
+        ),
+    )
     add_goal_condition_options(parser, allow_max_fires=True)
     add_target_action(parser)
     add_tree_option(parser)
@@ -199,10 +233,10 @@ def add_goal_condition_parser(sub: argparse._SubParsersAction[argparse.ArgumentP
 def add_cmd_condition_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = sub.add_parser(
         "cmd",
-        help="shell command predicate",
+        help="host command predicate",
         description=(
-            "Persist a shell command predicate. Place wakectl options before "
-            "-- and the predicate command after it."
+            "The runner executes the command repeatedly in the saved directory. "
+            "Exit 0 means ready. Put options before -- and the command after it."
         ),
     )
     add_target_action(parser, legacy_message=False)
@@ -217,7 +251,13 @@ def add_cmd_condition_parser(sub: argparse._SubParsersAction[argparse.ArgumentPa
 
 
 def add_stop_condition_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    parser = sub.add_parser("stop", help="thread turn-completion condition")
+    parser = sub.add_parser(
+        "stop", help="thread turn-completion condition",
+        description=(
+            "Watch for a turn ending after registration. Use --turn to "
+            "include an exact turn even if it already ended."
+        ),
+    )
     parser.add_argument(
         "thread_id", help="thread id or canonical task name to watch"
     )
@@ -324,10 +364,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_global_options(parser, defaults=True)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.metavar = "{add,wait,run,list,cancel,systemd}"
+    sub.metavar = "{add,wait,run,list,show,cancel,systemd}"
 
     moved_commands = {
-        "send": "codex-threadctl start or codex-threadctl steer",
+        "send": "codex-threadctl send for agent messages or codex-threadctl input for user input",
         "loaded": "codex-threadctl loaded",
         "status": "codex-threadctl status",
         "inspect": "codex-threadctl inspect",
@@ -342,6 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     add = sub.add_parser(
         "add",
         help="persist a conditional event wake or explicit input",
+        description="Save a job and print its id. A runner must process the queue. "
+                    "Omit message text for an event. Positional text is legacy user input.",
     )
     add_global_options(add, defaults=False)
     add_sub = add.add_subparsers(dest="condition", required=True)
@@ -368,8 +410,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_wait_stop_condition_parser(wait_sub)
     wait.set_defaults(func=cmd_wait)
 
-    run = sub.add_parser("run", help="evaluate and deliver ready jobs once")
-    run.add_argument("--limit", type=parse_positive_int)
+    run = sub.add_parser(
+        "run",
+        help="process the shared queue once, delivering ready jobs",
+        description="Run one pass over the shared queue. Use show JOB_ID to inspect without delivering.",
+    )
+    run.add_argument("--limit", type=parse_positive_int, help="maximum jobs to claim for this pass")
     run.add_argument(
         "--lease-seconds",
         type=parse_positive_int,
@@ -379,10 +425,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_global_options(run, defaults=False)
     run.set_defaults(func=cmd_run)
 
-    list_parser = sub.add_parser("list", help="list wake jobs")
+    list_parser = sub.add_parser("list", help="list pending, failed, and uncertain jobs")
     list_parser.add_argument("--all", action="store_true", help="include terminal history")
+    list_parser.add_argument(
+        "--to", type=thread_reference, metavar="THREAD_ID", help="filter by stored recipient thread id",
+    )
     add_global_options(list_parser, defaults=False)
     list_parser.set_defaults(func=cmd_list)
+
+    show = sub.add_parser("show", help="inspect one job by id, including finished jobs")
+    show.add_argument("job_id", help="job id returned by add, without the event's /fire number")
+    add_state_json_options(show, defaults=False)
+    show.set_defaults(func=cmd_show)
 
     cancel = sub.add_parser("cancel", help="cancel a wake job")
     cancel.add_argument("job_id")

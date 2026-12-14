@@ -65,6 +65,7 @@ async def generated_text(
         effort=args.effort,
         refresh=args.refresh,
         use_cache=not args.no_cache,
+        cache_only=args.cache_only,
     )
 
 
@@ -191,6 +192,8 @@ async def cmd_diff(args: argparse.Namespace) -> int:
 
 
 async def cmd_index(args: argparse.Namespace) -> int:
+    if args.no_records and args.no_cache:
+        raise MemoryctlError("--no-records with --no-cache would discard all descriptions")
     source = current_thread_id(args.source, "source thread")
     reference = await resolve_source(StateReference(source, "latest"), args)
     codex_home = resolve_codex_home(args.codex_home)
@@ -266,18 +269,22 @@ async def cmd_index(args: argparse.Namespace) -> int:
         *(build(position) for position in selection.selected_positions),
         return_exceptions=True,
     )
-    failures: list[BaseException] = []
+    failures: list[tuple[int, BaseException]] = []
     completed: list[tuple[int, GenerationResult]] = []
-    for value in built:
+    for position, value in zip(selection.selected_positions, built):
         if isinstance(value, BaseException):
-            failures.append(value)
+            failures.append((position, value))
         else:
             completed.append(value)
     if failures:
+        position, error = failures[0]
+        first = selection.states[position].checkpoint_index
+        retained = ""
+        if completed and not args.no_cache and not args.cache_only:
+            retained = " Completed entries were cached."
         raise MemoryctlError(
-            f"index generation failed for {len(failures)} of "
-            f"{len(selection.selected_positions)} checkpoints; "
-            f"completed entries were cached; first error: {failures[0]}"
+            f"index failed for {len(failures)} of {len(built)} checkpoints."
+            f"{retained} First error at index:{first}: {error}"
         )
     results = {position: result for position, result in completed}
     records = []
@@ -313,6 +320,8 @@ async def cmd_index(args: argparse.Namespace) -> int:
         or current_checkpoints != initial_checkpoints
     )
     tail_messages = uncompacted_message_count(refreshed)
+    if not refreshed_checkpoints:
+        raise MemoryctlError("the rollout changed and has no portable checkpoints left")
     latest_portable_index = refreshed_checkpoints[-1].checkpoint_index
     latest_compaction_portable = (
         latest_portable_index == refreshed_compaction_count

@@ -1,7 +1,7 @@
 {
   "name": "streamctl",
-  "version": "0.2.6",
-  "description": "Codex skill for durable append-only exchanges shared by coding agents and host processes.",
+  "version": "0.2.7",
+  "description": "Share an ordered conversation across agents.",
   "author": {
     "name": "ustas-eth"
   },
@@ -18,8 +18,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Streamctl",
-    "shortDescription": "Share durable append-only exchanges",
-    "longDescription": "Streamctl provides guidance for using generic append-only streams with stable positions, immutable entries, replies, and independent reader acknowledgements.",
+    "shortDescription": "Share an ordered conversation across agents",
+    "longDescription": "Keep a shared record of a discussion and let each reader return to its own place. Agents and scripts can use the same stream.",
     "developerName": "ustas-eth",
     "category": "Productivity",
     "capabilities": [
@@ -28,6 +28,6 @@
       "Per-reader acknowledgements",
       "Cross-agent coordination"
     ],
-    "defaultPrompt": "Use $streamctl to maintain a durable append-only exchange between coding agents."
+    "defaultPrompt": "Use $streamctl to exchange updates that each participant can read and acknowledge independently."
   }
 }

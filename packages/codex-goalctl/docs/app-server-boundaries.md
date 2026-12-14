@@ -86,9 +86,15 @@ elsewhere. Reapplying `--status active` through the owning server binds an
 already-running turn to its persisted goal without resetting counters.
 Previously omitted usage is not recovered.
 
-Standalone assignment before the first turn remains valid. It can also stage
-a goal for a stopped worker whose execution must wait for a later event. Keep
-assignment and starting work sequential on this path.
+Standalone assignment before the first turn can start accounting from that
+turn. The model can still receive the objective later. In a loaded, idle
+thread, an event wake after a standalone write can reach the model first,
+with the objective entering on automatic continuation. A small budget can
+run out before that continuation.
+
+For work that depends on the first request carrying the objective, stage a
+paused goal and activate it on the owning server. For a deferred one-turn
+task, place the assignment in the conversation before the wake.
 
 ## Execution Boundary
 

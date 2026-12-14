@@ -53,7 +53,9 @@ def memoryctl_appserver(endpoint: str, timeout: float) -> AppServer:
 
 
 def current_thread_id(value: str | None, label: str) -> str:
-    selected = value or os.environ.get("CODEX_THREAD_ID")
+    selected = os.environ.get("CODEX_THREAD_ID") if value is None else value
+    if selected is not None and not selected.strip():
+        raise MemoryctlError(f"{label} must not be empty")
     if not selected:
         raise MemoryctlError(f"{label} is required when CODEX_THREAD_ID is unavailable")
     return selected

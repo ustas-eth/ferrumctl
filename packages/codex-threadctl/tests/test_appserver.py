@@ -1177,6 +1177,7 @@ class AppServerOperationTests(unittest.IsolatedAsyncioTestCase):
         result = await appserver.wake_thread(app, "thread")
 
         self.assertEqual(result["outcome"], "notLoaded")
+        self.assertIn("wake --resume", result["reason"])
         self.assertFalse(any(method == "thread/resume" for method, _ in app.calls))
         self.assertFalse(any(method == "turn/start" for method, _ in app.calls))
 

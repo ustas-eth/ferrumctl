@@ -179,9 +179,10 @@ The runner does not answer approval or user-input requests raised by the
 resulting turn. A capable app-server client must remain available to resolve
 them.
 
-RPC, connection, predicate, database, and other operational failures also leave
-jobs pending, but make that `run` invocation exit nonzero and record
-`lastError`.
+An operational error before delivery normally leaves a job pending with
+`lastError`. The runner exits nonzero on errors, failed jobs, and uncertain
+delivery. If it loses the database claim, it reports `unknown` for that
+attempt. Check the stored job before acting on it.
 
 ## State
 
@@ -195,12 +196,17 @@ or `~/.local/state/codex-wakectl/jobs.sqlite3` when `XDG_STATE_HOME` is unset.
 Override it with `--state PATH`.
 
 The default state directory is mode `0700` and the database is mode `0600`.
-Existing default state is tightened when opened. A custom `--state` file is
+Writes tighten existing default permissions. A custom `--state` file is
 created as `0600`, but wakectl does not change permissions on an existing
 custom file or directory.
 
-Saved configuration values remain in the database. `add --json` and
-`list --json` report only their top-level keys under `action.configRequest`.
+Both `show JOB_ID` and `list` read the queue without running jobs or upgrading
+its schema. `show` includes finished jobs. `list` selects pending, failed and
+uncertain jobs unless given `--all`. Its `--to THREAD_ID` filter matches the
+stored recipient, which can differ from the watched worker.
+
+Saved configuration values remain in the database. JSON output from `add`,
+`list` and `show` reports only their top-level keys under `action.configRequest`.
 Avoid embedding credentials in a configuration snapshot.
 
 Version 0.5 adds a structured action to each job. Existing rows without that

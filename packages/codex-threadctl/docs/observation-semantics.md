@@ -31,11 +31,9 @@ The selected app-server endpoint defines live state. A loaded thread can be
 still be inspected when it is not loaded, but it cannot be interrupted or
 given input through that server until it is resumed.
 
-`inspect` assembles metadata, loaded state, goal state, and recent turns through
-separate requests. A running thread can advance between those requests. The
-command compares the final turn summary with any full turn it loaded and avoids
-combining activity with a newer lifecycle state, but the whole report is not an
-atomic snapshot.
+`status` checks loaded state and live status without reconstructing turn
+history. `inspect` also reads metadata, goal state and recent turns through
+separate requests. A running thread can advance between observations.
 
 The goal section is read-only. Its counters and status remain separate from
 app-server activity: an idle thread can still have an active goal.
@@ -72,8 +70,11 @@ retrying immediately can add more contention.
 
 `inspect` requests the newest one or two turns in one page. By default it keeps
 full detail for the newest turn and reduces the previous turn to a summary;
-`--brief` requests summaries only. `--items` limits printed items after the
-newest full turn is transferred; it does not reduce that app-server response.
+`--brief` requests summaries only. Plain brief output marks long previews as
+`truncated` and includes item ids when available. Use the enclosing turn id and
+item id with `message` to open one response. `--brief --json` preserves the text
+in the returned summaries. `--items` limits the latest turn's items after
+transfer, so a smaller value leaves the app-server response size unchanged.
 
 `items` exposes compact activity summaries. Plain `messages` lists conversation
 previews; its JSON form preserves all retained text. `message` prints the
@@ -108,7 +109,7 @@ If a compaction record is newer than the latest token count, threadctl omits the
 old context value until Codex persists a post-compaction observation.
 
 The remaining percentage follows Codex's user-controllable context calculation,
-which subtracts the fixed 12,000-token baseline used by Codex 0.144 before
+which subtracts Codex's fixed 12,000-token baseline before
 rounding. It is an orientation value, not the automatic compaction threshold.
 
 Compaction window numbers come from persisted compaction records. Goal token

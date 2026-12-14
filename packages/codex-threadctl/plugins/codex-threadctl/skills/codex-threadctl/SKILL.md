@@ -1,136 +1,101 @@
 ---
 name: codex-threadctl
-description: "Use to discover or inspect Codex threads beyond native results, create independent workers, exchange agent messages, or control threads through a thread id or canonical task name. Prefer native Codex tools when you own the live child handle. Do not use for future conditions, goal editing, terminal keystrokes, or native subagent spawning."
+description: "Use to create or configure independent Codex workers, find a thread id, inspect progress, context or earlier messages, or message, wake or interrupt a thread now. Accepts a thread id or a task name like /root/reviewer. Prefer native controls for a child you own when they cover the request."
 ---
 
 # Codex Threadctl
 
-Use `codex-threadctl` for retained Codex history and immediate control on a
-shared app-server (`unix://` by default), from Codex or another coding harness.
-Prefer native Codex subagent tools for ordinary messages, waiting, and control
-when you own the live child handle.
+Use `codex-threadctl` on the shared Codex app-server (`unix://` by default).
+Choose the operation by what the recipient should receive.
 
-## Choose The Operation
-
-| Need | Command |
+| Intent | Command |
 | --- | --- |
-| Understand current state and recent work | `inspect THREAD_ID` |
-| Send a report, question, request, or correction as an agent | `send THREAD_ID "TEXT"` |
-| Also request attention if the recipient is stopped | `send THREAD_ID "TEXT" --wake` |
+| Send a report, request, question or correction as an agent | `send THREAD_ID "TEXT"` |
+| Also start work if the recipient is stopped | `send THREAD_ID "TEXT" --wake` |
 | Continue from existing context without a message | `wake THREAD_ID` |
-| Deliberately provide user input to a stopped thread | `input THREAD_ID "TEXT"` |
+| Deliberately supply user input to a stopped thread | `input THREAD_ID "TEXT"` |
 | Steer user input into an exact active turn | `input THREAD_ID "TEXT" --turn TURN_ID` |
-| Load persisted state, allowing a goal to continue | `load THREAD_ID --continue-goal` |
-| Stop an exact turn | `interrupt THREAD_ID TURN_ID --wait` |
+| Stop a specific turn and wait for it to end | `interrupt THREAD_ID TURN_ID --wait` |
 
-Routine coordinator requests and worker reports are agent communication.
-`send` carries the text itself; it is not limited to notices or file pointers.
-Inside Codex, its author defaults to `CODEX_THREAD_ID`. From another harness or
-a host process, supply your own stable identity with `--from`; an inherited
-Codex id identifies the launching thread, not you. Author labels are provenance,
-not authentication or added authority.
+**Use `send` for ordinary communication in either direction.** Include the
+substantive message directly. For long text, use `--stdin`. Inside Codex the
+author defaults to `CODEX_THREAD_ID`. From another harness or a host process,
+pass your own stable `--from` identity even if you inherited a Codex id.
 
-`send` alone does not start work. `--wake` adds a separate empty-turn request if
-the recipient is stopped. Acceptance does not prove that the model read or acted
-on the message. Agent context may survive compaction, but is not a durable
-mailbox. Use a stream, when available, if shared ordering and processed-through
-acknowledgements matter; an ordinary direct exchange does not require one.
+Plain `send` adds agent context without starting a turn. Acceptance says
+nothing about when the model will see it. For a durable shared exchange with
+ordered entries and reader acknowledgements, use a stream if available.
 
-Use `input` deliberately when user-role instructions are needed, including a
-brief anchor for ongoing goal-driven work after a focused exchange. Identify
-the sender in the text; read `references/coordination-principles.md` for when
-renewing that frame is useful.
+`input` becomes a user message and can frame future work across compactions.
+Identify the sender when relaying instructions. Use this deliberately to
+renew the framing of ongoing work when earlier instructions no longer fit.
+Neither an author label nor a change of sender grants new authority.
 
-The older `notify`, `start`, `steer`, and `resume` commands remain compatible:
-they correspond to `send`, `input`, `input --turn`, and `load` respectively.
-
-## Create And Continue A Worker
-
-Use an independent root when other threads or host processes must control it
-directly. Native v2 children remain parent-owned and reject direct external
-input and injection; resolving their task names or loading them does not change
-that ownership.
+## Inspect before intervening
 
 ```sh
-WORKER=$(codex-threadctl create --cwd "$PWD")
-codex-threadctl send "$WORKER" "Review this package and report your findings." --wake
-```
-
-`create` persists a root without starting a turn. It has no native parent handle
-or automatic result return. Retain its thread id. The server's defaults apply,
-not this session's settings:
-
-- Select `--model MODEL_ID` and `--effort` when needed. Add `--model-provider`
-  only for a non-default provider. A native agent role is not a model id.
-- Use `--config-file FILE` for other native Codex settings, including skills and
-  context size. Explicit flags win. Threadctl remembers supplementary overrides
-  for cold loading; Codex owns its persisted model and permission selections.
-- Choose permissions for the assignment. An existing `--permission-profile`
-  names a filesystem/network policy, not a general configuration profile. With
-  no approval-capable client, `--approval-policy never` prevents approval waits
-  but grants no access. Unrestricted access requires deliberate authorization
-  for the new worker, regardless of your own access.
-
-If work is already assigned in a goal or retained context, use `wake`. Add
-`--resume` when loading the persisted thread on this server is intended:
-
-```sh
-codex-threadctl wake "$WORKER" --resume
-```
-
-Remembered overrides apply only during cold loading, through ferrumctl; a native
-TUI resume uses Codex's own configuration. Add `--config-file FILE` for new
-overrides, or `--no-recovery` to bypass the record. `recovery THREAD_ID` inspects
-the saved keys; add `--config-file FILE` to replace that record or `--forget` to
-remove it. These local edits do not change live settings. Use `configure` for
-supported live changes.
-`send --wake --resume` uses the same loading path. Loading may continue an active
-goal before a new message arrives.
-
-An active target keeps running; a loaded `idle` or `systemError` target can
-receive an empty turn. After cold loading with an active goal, threadctl checks
-for continuation instead of blindly starting twice. An unconfirmed continuation
-is not success. Inspect the returned turn before deciding whether recovery
-worked; a new turn can fail on the same underlying problem.
-
-## Read History
-
-```sh
-codex-threadctl list --sort recency --limit 10
-codex-threadctl search "decision text" --limit 10
+codex-threadctl list --limit 10
+codex-threadctl search "decision text" --limit 5
+codex-threadctl status THREAD_ID
 codex-threadctl inspect THREAD_ID --brief
 codex-threadctl items THREAD_ID --limit 10
-codex-threadctl messages THREAD_ID --limit 10
+codex-threadctl messages THREAD_ID --limit 5
 codex-threadctl message THREAD_ID TURN_ID ITEM_ID
 ```
 
-Use `message` or JSON for complete retained text. Use `items --after TURN_ID
-ITEM_ID` or `messages --after TURN_ID ITEM_ID` for an exclusive range; `--limit 0`
-reads the whole selected interval. Materialized history is a conversation view,
-not an immutable log: an active turn's item ids can change.
+- `status` checks live state. `inspect` adds goal progress, recent turns, and
+  local rollout observations. Check their ages. Drop `--brief` for tool activity.
+  A stopped turn can still have an active goal.
+- `items` includes commands and compactions. `messages` previews conversation
+  text. Use both ids from a preview to open one message. For a range use
+  `--after TURN_ID ITEM_ID` and page forward. `--limit 0` selects the entire
+  interval. Active-turn locators can change. `messages --json` includes full text.
+- `agents` lists the native tree. `resolve /root/reviewer` returns the stable id
+  for another tool or later use. `CODEX_THREAD_ID` scopes task names to a tree.
+  Otherwise pass `--tree THREAD_ID`. A resolved parent-owned v2 child still
+  requires native parent control.
 
-`agents` lists a native tree; `resolve /root/reviewer` returns a thread id.
-Canonical task names work directly in threadctl commands. `CODEX_THREAD_ID`
-scopes them to that Codex tree; pass `--tree THREAD_ID` for an explicit scope.
-Resolve and retain the id when another package needs it or a reused task name
-would be ambiguous.
+## Create a directly controlled worker
 
-## Interpret Results
+```sh
+WORKER=$(codex-threadctl create --cwd "$PWD")
+codex-threadctl send "$WORKER" "Review the parser and report findings." --wake
+```
 
-Live state belongs to the selected server. `notLoaded` does not mean finished;
-`idle` does not mean the goal is complete. `inspect` separates live state,
-recorded settings, history, and goal budget; check observation times.
+`create` returns an independent root id without starting a turn. Keep it for
+follow-up. Read the result from the thread or agree on a reporting channel.
+There is no native parent handle or automatic return.
 
-Use `--json` for exact outcomes and reconciliation ids. In `send --wake`, message
-acceptance and wake confirmation are separate: a failed wake does not mean the
-message should be resent. An uncertain submission may already have taken effect.
-Inspect before retrying. User `input` can race into a newly active turn; read its
-actual delivery result rather than assuming a new turn started.
+The server supplies defaults. Select a model id with `--model`, an effort with
+`--effort`, and a different provider only when needed. A native agent role
+doesn't select the model here. For settings such as skills or context size,
+pass caller-local TOML with `--config-file`. Explicit flags win.
 
-For later attention, use scheduling when its skill is available. For a current
-terminal process, use `terminals` and `terminate-terminal` with both process and
-item ids from a fresh listing. Neither interruption nor process termination
-pauses a persisted goal.
+Choose access for the assignment. `--permission-profile` names a filesystem
+and network policy. `--approval-policy never` avoids approval waits without
+granting access. Unrestricted access requires authorization for this worker.
+Use `create --json` to check the returned settings and instruction sources.
+
+## Continue or recover work
+
+- If already active, `wake` leaves work running. If `idle` or stopped in
+  `systemError`, it requests an empty turn. Check the outcome of that turn.
+- `notLoaded` describes this server. Use `wake THREAD_ID --resume` or
+  `send THREAD_ID "TEXT" --wake --resume` when it should load the thread.
+  Loading alone can continue an active goal before new text arrives.
+- Use `--json` for exact outcomes and ids. If the message was accepted but
+  the wake failed, inspect before retrying **only the wake**. An uncertain
+  submission may already have taken effect. Check actual delivery for user
+  input too, since another turn can start concurrently.
+
+For a cold load, threadctl reuses remembered overrides alongside Codex's
+persisted selections. `recovery THREAD_ID` shows the saved keys. A native TUI
+resume uses Codex's own settings. For a loaded worker use `configure` for
+supported subsequent-turn changes.
+
+For later attention, use scheduling if available. For a tracked terminal use
+`terminals`, then `terminate-terminal` with both ids from that fresh listing.
+Neither termination nor interruption pauses a goal.
 
 ## References
 

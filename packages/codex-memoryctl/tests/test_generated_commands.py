@@ -7,8 +7,9 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from codex_memoryctl import generated_commands, parser
+from codex_memoryctl import generated_commands, generation, parser
 from codex_memoryctl.cache import CachedArtifact
+from codex_memoryctl.errors import MemoryctlError
 from codex_memoryctl.generation import GenerationResult
 from codex_memoryctl.rollouts import (
     MemoryState,
@@ -55,6 +56,61 @@ def generated(text: str, *, cache_hit: bool) -> GenerationResult:
 
 
 class GeneratedCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cache_only_is_strict_even_when_part_of_the_index_is_cached(self) -> None:
+        states = (make_state("one", 1), make_state("two", 2))
+        rollout = RolloutMemory("thread-test", states[0].rollout_path, states)
+        cli = parser.build_parser()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(generated_commands, "resolve_source", side_effect=lambda ref, _: ref),
+            mock.patch.object(generated_commands, "load_rollout", return_value=rollout),
+            mock.patch.object(generated_commands, "load_state", return_value=states[0]),
+            mock.patch.object(generation, "_call_once", return_value=("entry", {}, "resp", 0)) as call,
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            database = Path(directory) / "absent" / "example.sqlite"
+            options = ["--database", str(database)]
+            args = cli.parse_args(["index", "thread-test", "--cache-only", *options])
+            with self.assertRaisesRegex(MemoryctlError, "2 of 2.*index:1"):
+                await args.func(args)
+            self.assertFalse(database.parent.exists())
+            call.assert_not_called()
+
+            summary = cli.parse_args(["summarize", "thread-test@index:1", *options])
+            await summary.func(summary)
+            out.seek(0)
+            out.truncate()
+            with self.assertRaisesRegex(MemoryctlError, "1 of 2.*index:2"):
+                await args.func(args)
+            self.assertEqual(out.getvalue(), "")
+            call.assert_called_once()
+
+            both = cli.parse_args(["index", "thread-test", "--json", *options])
+            await both.func(both)
+            self.assertEqual(json.loads(out.getvalue())["generatedCount"], 1)
+            out.seek(0)
+            out.truncate()
+            await args.func(args)
+            self.assertEqual(out.getvalue().count("entry"), 2)
+            self.assertEqual(call.call_count, 2)
+
+    async def test_index_rejects_discarding_every_result_before_loading(self) -> None:
+        args = parser.build_parser().parse_args(["index", "--no-cache", "--no-records"])
+        with self.assertRaisesRegex(MemoryctlError, "discard"):
+            await args.func(args)
+
+    async def test_index_across_removed_checkpoints_reports_a_changed_source(self) -> None:
+        state = make_state("one", 1)
+        rollout = RolloutMemory("thread-test", state.rollout_path, (state,))
+        args = parser.build_parser().parse_args(["index", "thread-test"])
+        with (
+            mock.patch.object(generated_commands, "resolve_source", side_effect=lambda ref, _: ref),
+            mock.patch.object(generated_commands, "load_rollout", side_effect=[rollout, replace(rollout, states=())]),
+            mock.patch.object(generated_commands, "generated_text", return_value=generated("text", cache_hit=True)),
+            self.assertRaisesRegex(MemoryctlError, "no portable checkpoints"),
+        ):
+            await args.func(args)
+
     async def test_summarize_prints_text_and_structured_metadata(self) -> None:
         state = make_state("one", 1)
         args = parser.build_parser().parse_args(

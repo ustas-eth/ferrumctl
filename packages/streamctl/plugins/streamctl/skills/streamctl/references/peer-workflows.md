@@ -31,8 +31,7 @@ conversations:
 ```sh
 STREAM=$(streamctl create --label "range review")
 POSITION=$(streamctl append "$STREAM" \
-  "The half-open range avoids replaying the boundary. I will test rollback; check retry behavior." \
-  --json | jq -r .position)
+  "The half-open range avoids replaying the boundary. I will test rollback. Can you check retries?")
 ```
 
 Place the stream id in each participant's existing context or durable
@@ -59,7 +58,7 @@ codex-threadctl wake "$B"
 In B's Codex thread, `CODEX_THREAD_ID` selects B's reader acknowledgement:
 
 ```sh
-streamctl list "$STREAM" --limit 0 --json
+streamctl list "$STREAM" --json
 ```
 
 When entries are returned, B processes them in order and only then advances
@@ -69,10 +68,9 @@ through the non-null `.lastPosition` from that exact result:
 streamctl ack "$STREAM" --through LAST_POSITION
 ```
 
-An empty result has nothing to acknowledge. Acknowledgement is already durable
-reader state. It does not require a notice or a receipt entry. Missing, delayed,
-reordered, or duplicate notices are reconciled by listing after the saved
-acknowledgement.
+If `.lastPosition` is below `.tailPosition`, another batch is available.
+An empty result has nothing to acknowledge. The saved position lets B catch
+up after a missed notice. No reply is needed just to confirm a read.
 
 Participants outside Codex pass a stable identity with `append --author`,
 `list --reader`, and `ack --reader`. Their attention channel belongs to their
@@ -92,19 +90,17 @@ step.
 
 ## Deferred Handoff
 
-When a stopped, loaded session should act after a host-visible condition,
-stage its goal without starting work, then schedule the event:
+For a stopped, loaded thread that should act once a file appears, leave the
+task in its conversation and schedule the event separately.
 
 ```sh
-NEXT=next-thread-id
-
-codex-goalctl replace "$NEXT" \
-  "Continue from done.txt and complete the next step." --standalone
-
-codex-wakectl add cmd --to "$NEXT" \
-  -- test -f done.txt
+MARKER="$PWD/done.txt"
+codex-threadctl send "$NEXT" --from "$ACTOR" \
+  "When $MARKER appears, read it and verify the result."
+codex-wakectl add cmd --to "$NEXT" -- test -f "$MARKER"
 ```
 
-Use `--input MESSAGE` instead when the delayed text itself is deliberately the
-complete instruction. Keep the predicate cheap and level-triggered so
-readiness remains observable until the handoff is handled.
+Set `NEXT` to the target thread id and `ACTOR` to the sender's identity.
+Keep the marker available until the handoff is handled. If the task itself
+should arrive later as user input, supply it on the job with `--input MESSAGE`
+and identify its sender.

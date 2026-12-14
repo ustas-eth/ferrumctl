@@ -15,7 +15,7 @@ from typing import Any
 from .cache import CachedArtifact, artifact_key, get_artifact, put_artifact
 from .constants import CLIENT_VERSION
 from .errors import MemoryctlError
-from .rollouts import MemoryState
+from .rollouts import MemoryState, memory_ref
 
 
 DEFAULT_MODEL = "gpt-5.6-luna"
@@ -314,6 +314,7 @@ def generate(
     effort: str,
     refresh: bool,
     use_cache: bool = True,
+    cache_only: bool = False,
 ) -> GenerationResult:
     memory_ids = [state.memory_id for state in states]
     key = artifact_key(
@@ -325,9 +326,14 @@ def generate(
         prompt,
     )
     if use_cache and not refresh:
-        cached = get_artifact(database, key)
+        cached = get_artifact(database, key, read_only=cache_only)
         if cached is not None:
             return GenerationResult(cached, True)
+    if cache_only:
+        raise MemoryctlError(
+            f"no matching cached text for {', '.join(map(memory_ref, memory_ids))} "
+            "(--cache-only made no model request)"
+        )
 
     if operation == "summarize-v1" and len(states) == 1:
         items = summary_input(states[0], prompt)

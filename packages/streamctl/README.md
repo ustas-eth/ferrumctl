@@ -46,7 +46,9 @@ When entries are returned, process them in order and acknowledge the non-null
 streamctl ack "$STREAM" --reader "$B" --through LAST_POSITION
 ```
 
-An empty result has nothing to acknowledge.
+An empty result has nothing to acknowledge. By default a batch holds up to
+20 entries. If `.lastPosition` is below `.tailPosition`, repeat the read
+after acknowledging the batch.
 
 `CODEX_THREAD_ID` is the default author for `append` and the default reader for
 `list` and `ack`. An explicit `list --after` range does not infer a reader.

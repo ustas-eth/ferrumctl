@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,9 +17,11 @@ from codex_wakectl.actions import event_action
 from codex_threadctl.errors import (
     DeliveryUncertain,
     DirectInputUnsupported,
+    NotificationUncertain,
     ThreadStateError,
 )
 from codex_wakectl.conditions import new_job
+from codex_wakectl.errors import EventDeliveryUncertain
 from codex_wakectl.state import insert_job
 from codex_wakectl.state import list_jobs
 
@@ -47,6 +50,65 @@ def runner_args(state: Path) -> argparse.Namespace:
 
 
 class RunnerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_first_ready_goal_stays_bound_when_delivery_is_deferred(self) -> None:
+        for exc in (ThreadStateError("active"), OSError("offline")):
+            with self.subTest(error=exc), tempfile.TemporaryDirectory() as tmp:
+                state = Path(tmp) / "jobs.sqlite3"
+                job = new_job(
+                    {"type": "goal", "threadId": "worker", "tokensUsedEvery": 10},
+                    "main", event_action(), "unix://",
+                )
+                insert_job(state, job)
+                goal = {"createdAt": 1, "tokensUsed": 25}
+                with (
+                    mock.patch.object(commands, "AppServer", FakeAppServer),
+                    mock.patch.object(conditions, "get_goal", mock.AsyncMock(return_value=goal)),
+                    mock.patch.object(commands, "deliver_action", side_effect=exc) as deliver,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(await commands.cmd_run(runner_args(state)), int(isinstance(exc, OSError)))
+                    pending = list_jobs(state)[0]
+                    self.assertEqual(pending["condition"]["goalCreatedAt"], 1)
+                    self.assertEqual(pending["lastTokensUsedBucket"], 0)
+                    goal["createdAt"] = 2
+                    self.assertEqual(await commands.cmd_run(runner_args(state)), 0)
+                self.assertEqual(list_jobs(state, include_all=True)[0]["status"], "superseded")
+                deliver.assert_awaited_once()
+
+    async def test_unconfirmed_event_never_reports_pending_or_retries(self) -> None:
+        for exc in (EventDeliveryUncertain("item"), NotificationUncertain("item")):
+            with self.subTest(error=exc), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "jobs.sqlite3"
+                job = new_job({"type": "time", "at": 1}, "main", event_action(), "unix://")
+                insert_job(path, job)
+                args = runner_args(path)
+                args.json = False
+                with (
+                    mock.patch.object(commands, "AppServer", FakeAppServer),
+                    mock.patch.object(commands, "deliver_action", side_effect=exc) as deliver,
+                    contextlib.redirect_stderr(io.StringIO()) as output,
+                ):
+                    self.assertEqual(await commands.cmd_run(args), 1)
+                    self.assertEqual(await commands.cmd_run(args), 0)
+                self.assertTrue(output.getvalue().startswith("uncertain\t" + job["id"]))
+                self.assertEqual(list_jobs(path)[0]["lastEventItemId"], "item")
+                deliver.assert_awaited_once()
+
+    async def test_failed_condition_is_visible_to_runner_and_observer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jobs.sqlite3"
+            job = new_job({"type": "time", "at": 1}, "main", event_action(), "unix://")
+            insert_job(path, job)
+            with (
+                mock.patch.object(commands, "condition_ready", mock.AsyncMock(
+                    return_value=(False, {"status": "failed"}, "missing turn")
+                )),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                self.assertEqual(await commands.cmd_run(runner_args(path)), 1)
+            self.assertEqual(json.loads(output.getvalue())["skipped"][0]["status"], "failed")
+            self.assertEqual(list_jobs(path)[0]["status"], "failed")
+
     async def test_goal_watch_can_precede_assignment_and_observe_first_terminal_goal(self) -> None:
         goal = None
 
@@ -473,10 +535,11 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(commands, "AppServer", FakeAppServer),
                 mock.patch.object(commands, "condition_ready", ready),
                 mock.patch.object(commands, "deliver_action", uncertain),
-                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stdout(io.StringIO()) as output,
             ):
                 self.assertEqual(await commands.cmd_run(runner_args(state)), 1)
 
+            self.assertEqual(json.loads(output.getvalue())["skipped"][0]["status"], "uncertain")
             stored = list_jobs(state, include_all=True)[0]
             self.assertEqual(stored["status"], "uncertain")
             self.assertEqual(stored["lastTurnId"], "submission")

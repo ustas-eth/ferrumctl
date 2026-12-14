@@ -1,7 +1,7 @@
 {
   "name": "codex-wakectl",
-  "version": "0.6.1",
-  "description": "Codex skill for scheduling thread attention by time or condition.",
+  "version": "0.7.0",
+  "description": "Wake Codex threads by time or condition.",
   "author": {
     "name": "ustas-eth"
   },
@@ -17,8 +17,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Codex Wakectl",
-    "shortDescription": "Schedule timed and conditional thread attention",
-    "longDescription": "Codex Wakectl provides guidance for durable event wakes by time or condition, explicit queued input, optional resume, v2 agent-path conditions, queue runners, repeating milestones, and blocking waits for scripts and thread-id-only controllers.",
+    "shortDescription": "Wake Codex threads by time or condition",
+    "longDescription": "Schedule a follow-up for a time, goal milestone, turn completion or local check. Inspect a job to see whether it fired and how it was delivered.",
     "developerName": "ustas-eth",
     "category": "Productivity",
     "capabilities": [
@@ -30,6 +30,6 @@
       "Systemd timer guidance",
       "Blocking condition waits for scripts"
     ],
-    "defaultPrompt": "Use $codex-wakectl to schedule Codex thread attention after a time or condition."
+    "defaultPrompt": "Use $codex-wakectl to schedule or check a wake for a Codex thread."
   }
 }

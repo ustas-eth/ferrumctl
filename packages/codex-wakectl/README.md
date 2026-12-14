@@ -1,16 +1,9 @@
 # codex-wakectl
 
-`codex-wakectl` schedules durable thread attention after later conditions
-through a shared `codex app-server`.
-
-Use `add` to persist a condition and wake action for later runner delivery. A
-normal wake adds a short scheduled event to agent context and starts an empty
-turn when the target is `idle` or stopped in `systemError`. It does not add a
-user message.
-
-The secondary `wait` interface polls synchronously for scripts: it blocks only
-its invoking process, sends no event or input, and persists no job. Immediate
-control belongs to `codex-threadctl`.
+`codex-wakectl` lets a Codex thread finish its turn and come back when a
+build finishes, a worker needs attention, or a deadline arrives. A runner
+checks saved jobs and wakes the thread with a short event in its existing
+conversation.
 
 ## Install
 
@@ -28,15 +21,21 @@ uv tool install .
 
 ## Setup
 
-Run one app-server, then start or resume Codex sessions through it:
+Keep one app-server running. Connect your sessions to it in other terminals.
 
 ```sh
 codex app-server --listen unix://
+# In another terminal
 codex --remote unix://
 ```
 
-Only threads loaded on that endpoint can receive input. When
-`codex-threadctl` is installed, `codex-threadctl loaded` lists them.
+The queue also needs a runner. On systems with user systemd, set up one
+recurring timer per user. Other schedulers can call `codex-wakectl run`
+periodically to process the queue.
+
+```sh
+codex-wakectl systemd install --interval 30s
+```
 
 ## Examples
 
@@ -92,11 +91,11 @@ Use `wait` only when a script needs a synchronous exit status:
 codex-wakectl wait stop WORKER --max-wait 30m
 ```
 
-Process queued jobs once, or install the recurring user timer:
+Check a job by the id printed by `add`, or list jobs for one recipient.
 
 ```sh
-codex-wakectl run
-codex-wakectl systemd install --interval 30s
+codex-wakectl show JOB_ID
+codex-wakectl list --to THREAD_ID
 ```
 
 Scheduled events are short agent-context items, not user instructions. They

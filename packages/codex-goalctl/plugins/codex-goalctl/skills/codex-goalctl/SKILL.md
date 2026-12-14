@@ -1,92 +1,67 @@
 ---
 name: codex-goalctl
-description: "Use to read a Codex thread's persisted goal or assign, update, or clear a directly controlled Codex thread's goal. Within Codex, prefer built-in tools for your own goal. Current Codex reserves goal changes on parent-owned v2 children for their native workflow."
+description: "Use to check a Codex goal’s status, token budget or usage, or to assign, pause, update or clear a goal on another Codex thread. Prefer built-in controls for your own goal. A parent-owned v2 child receives assignments through its native parent."
 ---
 
 # Codex Goalctl
 
-## Purpose
-
-Use `codex-goalctl` to manage a Codex thread's persisted goal from the host,
-including from another coding harness. Within Codex, prefer built-in goal tools
-for your own thread when available. By default, goalctl reuses the shared server
-at `unix://` when that server holds the target, so changes also reach live goal
-accounting. Otherwise it starts a short-lived server for persisted state:
+Use the worker's **thread id**. Read its current assignment before changing
+it. `--json` includes counters, the effective budget and a null goal when absent.
 
 ```sh
-codex-goalctl update THREAD_ID --token-budget 500000
+codex-goalctl get THREAD_ID --json
 ```
 
-Use `--endpoint` when another server holds the worker, or `--standalone` for
-persisted-only access. An active goal written on its owning server may start or
-continue work without another input. A successful write confirms the goal
-change, not execution.
+## Choose whether to keep progress
 
-## Choose A Primitive
+- `update` preserves counters. Supply only what changes. An objective can also
+  create a missing goal. A status or budget alone requires an existing one.
+- `replace` resets progress by clearing the old goal, then setting a new one.
+  If either step fails, read the goal again before retrying.
+- `clear` removes the goal. Neither clearing nor pausing interrupts a running turn.
 
-- `get` reads the current goal.
-- `update` edits an existing goal and preserves its counters.
-- `replace` clears the current goal and creates a fresh assignment.
-- `clear` removes the goal.
+The budget is a **total**, including tokens already used. For example,
+`codex-goalctl update THREAD_ID --token-budget 750000` sets the total to
+750,000. Codex counts uncached input plus output across context windows.
+A configured maximum can apply when omitting a budget or using
+`--clear-token-budget`. There is no elapsed-time budget.
 
-Valid statuses are `active`, `paused`, `blocked`, `budgetLimited`,
-`usageLimited`, and `complete`.
+## Coordinate activation
 
-Use `replace` for a new assignment and `update` when elapsed time and token
-usage should continue:
+An active goal can start work immediately. To set up a watch or finish
+preparations first, create the assignment with `--status paused`, then activate
+it with `update`. Check progress separately from write success.
 
 ```sh
-codex-goalctl replace THREAD_ID "objective text"
-codex-goalctl get THREAD_ID
-codex-goalctl update THREAD_ID "reworded objective"
+codex-goalctl replace THREAD_ID "Review the parser and verify the fixes." --status paused --token-budget 500000
+# After preparation
 codex-goalctl update THREAD_ID --status active
-codex-goalctl update THREAD_ID --token-budget 50000
-codex-goalctl update THREAD_ID --clear-token-budget
-codex-goalctl clear THREAD_ID
 ```
 
-For v1 Codex subagents, the spawn result's `agent_id` is the thread id. Some
-native subagent tools instead return a canonical task name such as
-`/root/reviewer`; it is not a goal identifier. If the threadctl skill is
-available, resolve it first for goal reads:
+Goalctl uses the default app-server at `unix://` when it holds the thread.
+Otherwise it starts a short-lived server for persisted state. If a different
+server holds the worker, select it with `--endpoint` so live accounting follows
+the change. A `--standalone` write changes persisted state. The first turn
+after a separate wake can use budget before the model sees that objective.
 
-```sh
-WORKER=$(codex-threadctl resolve /root/reviewer)
-codex-goalctl get "$WORKER"
-```
+Setting a goal leaves earlier user instructions in the conversation. If their
+framing has changed, see `references/coordination-principles.md` for deliberate
+anchoring. An empty wake continues the existing conversation.
 
-`CODEX_THREAD_ID` supplies the Codex tree scope. Otherwise pass `--tree THREAD_ID`
-to `resolve`. Current Codex rejects external `replace`, `update`, and `clear`
-for a parent-owned v2 child. Give that child its assignment through the native
-parent workflow. When external goal control is required and the threadctl skill is
-available, create an independent root from the outset:
+## Address the worker
 
-```sh
-WORKER=$(codex-threadctl create --cwd "$PWD")
-codex-goalctl replace "$WORKER" "objective text"
-```
+A native v1 `agent_id` is a thread id. A canonical task name such as
+`/root/reviewer` needs resolution for reads. Current Codex reserves changes
+to parent-owned v2 children for their native parent.
 
-## Start The Work
+When the threadctl skill is available, use these controls as needed.
 
-Setting a goal leaves earlier user messages in place. If their framing no
-longer fits the ongoing assignment, deliberate anchoring user input can help;
-read `references/coordination-principles.md` for the distinction.
-
-If the goal has not already started work, prefer native Codex control when you
-own the target's live subagent handle. For an independent root, if the
-threadctl skill is available, continue from the assigned goal without adding
-user input:
-
-```sh
-codex-threadctl wake "$WORKER" --resume
-```
-
-`--resume` permits loading on the selected server and reuses threadctl's
-remembered recovery overrides. Keep the objective in goal
-state. Setting `paused` changes persisted status; it does not interrupt an active
-turn. A missing token budget means unbounded work, not a default allowance.
-
-Use `--json` when another program will parse output.
+- `codex-threadctl resolve /root/reviewer` uses `CODEX_THREAD_ID` to scope
+  names. Otherwise pass `--tree THREAD_ID`.
+- `codex-threadctl create --cwd "$PWD"` creates an independent root for direct
+  control and prints its thread id.
+- `codex-threadctl wake THREAD_ID --resume` permits loading an assigned worker
+  on this server, reusing remembered recovery overrides.
 
 ## References
 

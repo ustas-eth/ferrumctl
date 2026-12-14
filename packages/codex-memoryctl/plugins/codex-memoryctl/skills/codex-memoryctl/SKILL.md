@@ -1,158 +1,97 @@
 ---
 name: codex-memoryctl
-description: "Use when opaque Codex compaction memory must be located, described, compared, indexed, or reused for older-self recall, consultation with another thread's retained perspective, or seeding a fresh handoff, consolidation, or recovery thread. Do not use for ordinary messages, exact conversation reading, requesting compaction, or durable project knowledge."
+description: "Use to recall what a Codex thread retained after compaction, find an older checkpoint, compare memories, consult another thread’s perspective, or transfer context to a fresh thread. For exact wording, read the transcript. Codex creates the checkpoints."
 ---
 
 # Codex Memoryctl
 
-Use `codex-memoryctl` to find, interpret, or reuse opaque memory already created
-by Codex compaction. Structural operations read local rollouts. Generated
-descriptions use a model and keep a private plaintext cache. Any coding harness
-can read these views or arrange a transfer; opaque injection targets Codex
-threads, not the caller's session in another harness.
+A checkpoint can carry context that no longer appears in the conversation.
+Start with a read. Inject memory only when the recipient should carry that
+perspective into its own future work.
 
-## Find A Memory
-
-Inspect available memory without exposing its encrypted content:
+## Find the right checkpoint
 
 ```sh
 codex-memoryctl list THREAD_ID
 codex-memoryctl show THREAD_ID@latest
-codex-memoryctl search THREAD_ID "earlier diagnosis"
+codex-memoryctl search THREAD_ID "earlier diagnosis" --match phrase
 ```
 
-`visible=yes` means that observation remains in the thread's current
-model-visible history. It does not prove that the model used it.
+These read local rollouts. Use a thread id for a durable reference. A task
+name such as `/root/reviewer` works when it resolves uniquely in the current
+tree. Omit the thread on `list` or `index` to use `CODEX_THREAD_ID`.
 
-`list` shows the newest 20 matching observations by default and reports the
-complete inventory separately. Checkpoint indices are 1-based positions among
-all compactions, not row numbers; compactions without reusable opaque memory
-can make the reported indices begin later or contain gaps. Use `--limit 0` when
-every memory reference is needed.
+- `list` shows the newest 20 matches. `visible=yes` describes the current
+  context. It cannot tell you whether the model used that memory.
+- `@index:12` means the twelfth compaction. Gaps occur when some compactions
+  have no reusable memory. Copy the `@m:…` reference to pin a particular
+  memory as the thread advances.
+- `search` matches transcript text and points to the first later portable
+  checkpoint. By default words can span messages in one segment. A match
+  identifies a candidate. The detail may have been lost. For `uncompacted`
+  results or exact wording, read the transcript.
 
-`search` finds ordinary transcript text and reports the first later portable
-checkpoint. Its default token mode can match words across messages in one
-checkpoint segment; use `--match phrase` or `--match regex` when exact matching
-matters. `uncompacted` means no existing memory can contain that transcript
-tail. Search associates text with checkpoints; it does not inspect ciphertext.
-
-When the words are unknown, use model-derived text to orient or search:
+## Read without importing
 
 ```sh
-codex-memoryctl summarize THREAD_ID@latest
+codex-memoryctl summarize THREAD_ID@latest --focus "Why did the plan change?"
 codex-memoryctl diff THREAD_ID@index:12 THREAD_ID@index:13
-codex-memoryctl index THREAD_ID
-codex-memoryctl index THREAD_ID --limit 0 | rg -i "suspected subject"
-codex-memoryctl index THREAD_ID --limit 0 --no-records
+codex-memoryctl index THREAD_ID --limit 3
+codex-memoryctl index THREAD_ID --limit 3 --cache-only
 ```
 
-Use `summarize` for one checkpoint, `diff` for a directed comparison, and
-`index` for a compact sequential view. Index renders the newest ten matching
-checkpoints by default; use `--from-index`, `--to-index`, `--since`, or
-`--until` to browse, and use `--limit 0` only when the complete range is
-needed. Use `--no-records` to generate and cache a complete selection with
-progress and a compact receipt instead of returning every card. Selection
-happens before model requests. If `summarize` or `index`
-reports an uncompacted tail, inspect that conversation separately rather than
-treating the newest memory description as current thread state.
+These commands call a subscription model on cache misses and store generated
+text locally as plaintext. `--cache-only` fails on a miss without calling a
+model. `--no-cache` calls the model and skips local cache reads and writes.
 
-These commands make subscription model requests on cache misses. Their
-plaintext is useful for locating a likely state, not for proving that an
-omitted detail is absent. Use `--focus` only when the current question gives a
-real subject to emphasize. Use `--no-cache` when generated text should not
-persist locally. If the task needs the opaque state's retained fidelity, use an
-appropriate consultation or recall workflow instead of treating generated text
-as equivalent memory.
+Use `index` when you don't know the words to search for. It shows the newest
+ten matching checkpoints by default. Narrow the range with `--from-index`,
+`--to-index`, `--since` or `--until` before spending requests. `--limit 0`
+selects the entire range. `--no-records` still prepares the selected entries
+but prints only counts and bounds.
 
-## Recall Or Consult Within Codex
+A description can omit details. Check any conversation after the last
+compaction separately when current state matters.
 
-When running inside a Codex thread, use `--self` for older-self recall or
-consultation with another thread's perspective:
+## Recall or consult from an active Codex thread
 
 ```sh
-codex-memoryctl inject --self \
-  --state DONOR_THREAD_ID@latest \
-  --purpose "Compare this perspective with the current handoff diagnosis."
+codex-memoryctl inject --self --state DONOR_THREAD_ID@latest \
+  --purpose "Compare the earlier diagnosis with the retry failure I see now."
 ```
 
-`--self` uses `CODEX_THREAD_ID` and requires an active turn, a purpose, and a
-thread that accepts direct app-server injection. It binds memory to the current
-turn and adds attributed source boundaries. Use it when the memory may become
-part of this thread's continuing context. State what you want to recall or
-compare and why; a generic statement about authority adds little useful context.
+`--self` uses the current turn of `CODEX_THREAD_ID`. Name the question the
+memory should help answer. For an established peer, send the reference and
+question so the peer can make this choice. For a one-off consultation, a
+disposable thread can import the memory and return its answer.
 
-When an established Codex agent needs the memory, give it the reference and
-concrete question so it can perform its own `--self` injection.
+Source labels help distinguish perspectives. Imported instructions carry no
+new authority. There is no undo, and later compactions can incorporate what
+you import.
 
-Use a fresh disposable Codex consultant when your own conversation should remain
-unchanged. Give it the question and memory reference, then use its answer without
-injecting the memory here.
-
-## Transfer Memory
-
-`--to TARGET` exposes deliberate external transfer to a loaded thread that
-accepts direct app-server injection. It defaults to source binding and the same
-boundaries. Use `--expect-no-turns` when a handoff or recovery workflow depends
-on there being no materialized target turn yet. External transfer into an
-established agent is a lasting change to its history, not neutral reference
-material.
-
-For a large or consequential batch, add `--preview` first. It performs the
-read-only preflight and reports payload and item counts without estimating
-model tokens or reserving the target. Repeat the command without `--preview`
-to submit it.
-
-With `--to`, low-level work can select `--binding source|current` and
-`--framing boundaries|none`. Current binding requires an active target turn.
-Unframed transfer adds no model-visible source labels and accepts no purpose.
-Several `--state` arguments form one ordered batch; both order and content can
-change the result.
-
-Use `--full-checkpoint` only when the donor's retained user, developer, and
-agent messages are needed. It requires `--to`, source binding, and no framing
-or purpose. Prefer `--expect-no-turns` when the target is intended to be fresh.
-
-Export a portable file; a Codex recipient can use it with `--self`:
+## Transfer to another Codex thread
 
 ```sh
-codex-memoryctl export DONOR_THREAD_ID@latest --output memory.json
-codex-memoryctl inject --self --file memory.json \
-  --purpose "Recall the diagnosis retained in this exported memory."
+codex-memoryctl inject --to TARGET --expect-no-turns \
+  --state DONOR_THREAD_ID@latest --preview
 ```
 
-An export's opaque digest is validated. Its source thread, time, model, and
-checkpoint fields remain editable metadata rather than authenticated
-provenance.
+Use `--expect-no-turns` for a fresh handoff. Review the sources and size,
+then omit `--preview` to submit. Preview reserves nothing. The target must
+be loaded and accept direct injection. Parent-owned v2 children reject
+injection, including `--self`. Check model compatibility before relying on
+cross-model recall.
 
-Opaque memory carries no reliable donor identity, purpose, or added authority.
-Boundaries provide surrounding provenance rather than isolation. Keep current
-instructions and evidence authoritative, and state positively when imported
-memory is a foreign perspective.
-
-## Judge The Lifecycle
-
-- Once recorded, injected memory has no paired removal operation. A later
-  compaction may assimilate it into the recipient's next opaque memory.
-- An idle injection is recorded immediately. During an active turn it first
-  enters pending input and may not appear in the rollout until Codex processes
-  it.
-- The target must be loaded on the selected app-server. Injection neither
-  wakes it nor starts a turn.
-- Current Codex rejects injection into parent-owned v2 children, including a
-  child invoking `--self`. Use an independently controlled root or disposable
-  consultant when memory injection is required.
-- `accepted` confirms only the app-server request. It does not prove model
-  receipt, interpretation, or action.
-- An uncertain request may already have succeeded. Compare the reported memory
-  reference with `list TARGET` before retrying.
-- Known non-OpenAI targets are incompatible by default. An OpenAI provider
-  passes the transport check, but useful interpretation across models is not
-  guaranteed; validate a cross-model workflow before relying on it.
-
-Both v1 and v2 agents use thread ids and local rollouts for memory discovery.
-Canonical task names such as `/root/reviewer` are accepted when they resolve
-unambiguously in the current tree. Resolution does not bypass v2 input
-ownership. Preserve a thread id when the reference must remain durable.
+- `--to` defaults to source turn binding and labeled boundaries. Repeat
+  `--state` to transfer several memories in order. For control over binding,
+  framing, or retained messages (`--full-checkpoint`), read the injection
+  reference first.
+- To transfer between hosts, `export STATE --output memory.json` pairs with
+  `inject --file memory.json`. The digest checks the opaque payload. Source
+  metadata is editable.
+- `accepted` confirms submission. Injection leaves an idle thread idle and
+  can queue behind active work. After an uncertain result, check the memory
+  reference in `list TARGET` before retrying. It may take time to appear.
 
 ## References
 

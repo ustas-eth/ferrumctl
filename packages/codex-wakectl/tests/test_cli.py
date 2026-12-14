@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import contextlib
 import io
+import json
 import os
 import sqlite3
 import sys
@@ -30,7 +31,7 @@ class ParseTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(SystemExit, "0"):
                 parser.build_parser().parse_args(["--version"])
-        self.assertEqual(output.getvalue(), "codex-wakectl 0.6.1\n")
+        self.assertEqual(output.getvalue(), "codex-wakectl 0.7.0\n")
 
     def test_parse_duration(self) -> None:
         self.assertEqual(parsing.parse_duration("10s"), 10)
@@ -88,14 +89,14 @@ class ParseTests(unittest.TestCase):
 
     def test_removed_immediate_command_has_migration_hint(self) -> None:
         args = parser.build_parser().parse_args(["send", "thread", "message"])
-        with self.assertRaisesRegex(WakectlError, "codex-threadctl start"):
+        with self.assertRaisesRegex(WakectlError, "codex-threadctl send.*codex-threadctl input"):
             args.func(args)
 
     def test_removed_commands_are_hidden_from_help(self) -> None:
         output = parser.build_parser().format_help()
         self.assertNotIn("==SUPPRESS==", output)
         self.assertNotIn("    send", output)
-        self.assertIn("{add,wait,run,list,cancel,systemd}", output)
+        self.assertIn("{add,wait,run,list,show,cancel,systemd}", output)
 
     def test_wait_help_distinguishes_synchronous_polling_from_jobs(self) -> None:
         root = parser.build_parser()
@@ -230,6 +231,19 @@ class ParseTests(unittest.TestCase):
                 )
                 with self.assertRaises(WakectlError):
                     build_action(args)
+
+    def test_empty_input_fails_instead_of_scheduling_an_unusable_job(self) -> None:
+        for args in (["--input", " "], [""]):
+            with self.subTest(args=args), self.assertRaisesRegex(WakectlError, "omit it"):
+                build_action(parser.build_parser().parse_args(
+                    ["add", "time", "--to", "thread", "--after", "5m", *args]
+                ))
+
+    def test_empty_recipient_is_caught_at_registration(self) -> None:
+        for args in (["list"], ["add", "time", "--after", "1m"]):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    parser.build_parser().parse_args([*args, "--to", ""])
 
     def test_legacy_positional_message_keeps_input_semantics(self) -> None:
         args = parser.build_parser().parse_args(
@@ -1326,7 +1340,7 @@ class ConditionTests(unittest.TestCase):
             self.assertIn("socket unavailable", stdout.getvalue())
             self.assertNotIn("waiting", stdout.getvalue())
 
-    def test_state_database_migrates_existing_queue(self) -> None:
+    def test_observers_read_legacy_rows_without_migration_until_a_write(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "jobs.sqlite3"
             conn = sqlite3.connect(path)
@@ -1373,6 +1387,54 @@ class ConditionTests(unittest.TestCase):
                 {"type": "input", "message": "message", "legacy": True},
             )
             self.assertNotIn("timeout", jobs[0])
+            def columns():
+                with contextlib.closing(sqlite3.connect(path)) as db:
+                    return {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+            self.assertNotIn("action_json", columns())
+            self.assertTrue(state.cancel_job(path, "oldjob"))
+            self.assertIn("action_json", columns())
+
+    def test_inspect_one_job_across_delivery_states_without_claiming_others(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jobs #1.sqlite3"
+
+            def observe(*argv):
+                args = parser.build_parser().parse_args([*argv, "--state", str(path), "--json"])
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(args.func(args), 0)
+                return json.loads(output.getvalue())
+
+            with self.assertRaisesRegex(WakectlError, "unknown wake job"):
+                observe("show", "missing")
+            self.assertEqual(observe("list")["jobs"], [])
+            self.assertFalse(path.exists())
+            path.touch()
+            self.assertEqual(observe("list")["jobs"], [])
+            self.assertEqual(path.stat().st_size, 0)
+            for target in ("main", "other", "main"):
+                job = conditions.new_job(
+                    {"type": "time", "at": 1}, target,
+                    {"type": "event", "resumeConfig": {"key": "private-value"}}, "unix://",
+                )
+                state.insert_job(path, job)
+            self.assertTrue(state.cancel_job(path, job["id"]))
+            before = state.list_jobs(path, include_all=True)
+            self.assertEqual(len(observe("list", "--to", "main")["jobs"]), 1)
+            self.assertEqual(len(observe("list", "--to", "main", "--all")["jobs"]), 2)
+            record = observe("show", job["id"])["job"]
+            self.assertEqual(record["id"], job["id"])
+            self.assertEqual(record["status"], "canceled")
+            self.assertEqual(record["action"]["configRequest"], {"keys": ["key"]})
+            self.assertNotIn("private-value", str(record))
+            with self.assertRaisesRegex(WakectlError, "thread id"):
+                observe("list", "--to", "/root")
+            args = parser.build_parser().parse_args(["show", job["id"], "--state", str(path)])
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(args.func(args), 0)
+            self.assertIn("canceled", output.getvalue())
+            self.assertIn(parsing.format_time(1), output.getvalue())
+            self.assertNotIn("private-value", output.getvalue())
+            self.assertEqual(state.list_jobs(path, include_all=True), before)
 
     def test_default_state_permissions_are_private(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

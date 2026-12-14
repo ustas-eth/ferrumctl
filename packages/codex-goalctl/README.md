@@ -25,31 +25,24 @@ uv tool install .
 
 ## Examples
 
-Set a fresh goal with reset counters:
+Assign fresh work with a new token budget. This clears the previous goal
+before creating the new one.
 
 ```sh
-codex-goalctl replace THREAD_ID "Review this package and mark the goal complete."
+codex-goalctl replace THREAD_ID "Review this package and mark the goal complete." --token-budget 500000
 ```
 
-Check or edit the current goal:
+Read the counters or adjust the total allowance without losing progress.
 
 ```sh
-codex-goalctl get THREAD_ID
-codex-goalctl update THREAD_ID "same goal, new wording"
-codex-goalctl update THREAD_ID --status paused
-codex-goalctl update THREAD_ID --clear-token-budget
-codex-goalctl clear THREAD_ID
-```
-
-Change a worker's budget:
-
-```sh
-codex-goalctl update THREAD_ID --token-budget 500000
+codex-goalctl get THREAD_ID --json
+codex-goalctl update THREAD_ID --token-budget 750000
 ```
 
 Use `--endpoint` for a worker on a different server, or `--standalone` to force
-persisted-only access. The owning server may start an idle active goal itself;
-arm completion watches before activation when using them.
+persisted-only access. An active goal can start work immediately. If you need
+to prepare a completion watch first, assign with `--status paused`, set up
+the watch, then use `codex-goalctl update THREAD_ID --status active`.
 
 Canonical task names returned by native subagent tools are not goal identifiers.
 When threadctl is available, resolve one for a goal read:

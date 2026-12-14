@@ -10,11 +10,17 @@ from streamctl import cli, parser
 
 
 class ParserTests(unittest.TestCase):
+    def test_oversized_positions_and_limits_fail_before_sqlite_binding(self):
+        for command in [["append", "s", "text", "--reply-to"], ["list", "s", "--limit"]]:
+            with self.subTest(command=command), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    parser.build_parser().parse_args([*command, str(2**63)])
+
     def test_version(self):
         with redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(SystemExit, "0"):
                 parser.build_parser().parse_args(["--version"])
-        self.assertEqual(output.getvalue(), "streamctl 0.2.6\n")
+        self.assertEqual(output.getvalue(), "streamctl 0.2.7\n")
 
     def test_global_options_work_after_subcommand(self):
         args = parser.build_parser().parse_args(

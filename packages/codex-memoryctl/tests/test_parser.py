@@ -1,6 +1,6 @@
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 from codex_memoryctl import parser
 
@@ -10,7 +10,7 @@ class ParserTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(SystemExit, "0"):
                 parser.build_parser().parse_args(["--version"])
-        self.assertEqual(output.getvalue(), "codex-memoryctl 0.5.11\n")
+        self.assertEqual(output.getvalue(), "codex-memoryctl 0.6.0\n")
 
     def test_parses_public_commands(self) -> None:
         cases = [
@@ -68,6 +68,17 @@ class ParserTests(unittest.TestCase):
     def test_index_jobs_must_be_positive(self) -> None:
         with self.assertRaises(SystemExit):
             parser.build_parser().parse_args(["index", "thread", "--jobs", "0"])
+
+    def test_empty_destination_cannot_select_self(self) -> None:
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.build_parser().parse_args(["inject", "--to", "", "--state", "donor@latest"])
+
+    def test_cache_only_conflicts_with_generation_overrides(self) -> None:
+        for command in [["summarize", "t@latest"], ["diff", "t@index:1", "t@index:2"], ["index"]]:
+            for option in ["--refresh", "--no-cache"]:
+                with self.subTest(command=command, option=option), redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        parser.build_parser().parse_args([*command, "--cache-only", option])
 
     def test_refresh_and_no_cache_are_exclusive(self) -> None:
         with self.assertRaises(SystemExit):

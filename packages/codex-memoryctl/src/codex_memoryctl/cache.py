@@ -111,8 +111,20 @@ def open_database(path: Path) -> sqlite3.Connection:
         raise MemoryctlError(f"failed to open cache database {path}: {exc}") from exc
 
 
-def get_artifact(path: Path, key: str) -> CachedArtifact | None:
-    connection = open_database(path)
+def _open_read_only(path: Path) -> sqlite3.Connection:
+    try:
+        connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30)
+        connection.row_factory = sqlite3.Row
+        return connection
+    except (OSError, sqlite3.Error) as exc:
+        raise MemoryctlError(f"failed to inspect cache database {path}: {exc}") from exc
+
+
+def get_artifact(path: Path, key: str, *, read_only: bool = False) -> CachedArtifact | None:
+    path = path.expanduser().resolve()
+    if read_only and not path.exists():
+        return None
+    connection = _open_read_only(path) if read_only else open_database(path)
     try:
         row = connection.execute(
             "SELECT * FROM generated_artifacts WHERE key = ?",
@@ -154,15 +166,7 @@ def inspect_cache(path: Path) -> CacheInfo:
         size_bytes = path.stat().st_size
     except OSError as exc:
         raise MemoryctlError(f"failed to inspect cache database {path}: {exc}") from exc
-    try:
-        connection = sqlite3.connect(
-            path.as_uri() + "?mode=ro",
-            uri=True,
-            timeout=30,
-        )
-        connection.row_factory = sqlite3.Row
-    except (OSError, sqlite3.Error) as exc:
-        raise MemoryctlError(f"failed to inspect cache database {path}: {exc}") from exc
+    connection = _open_read_only(path)
     try:
         table = connection.execute(
             """

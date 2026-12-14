@@ -109,6 +109,8 @@ def build_action(args: argparse.Namespace) -> dict[str, Any]:
         raise WakectlError("use either legacy MESSAGE or --input, not both")
     message = input_message if input_message is not None else legacy_message
     if message is not None:
+        if not message.strip():
+            raise WakectlError("input must contain text; omit it for a scheduled event")
         if notify_active:
             raise WakectlError("--notify-active applies only to event wakes")
         if resume:
@@ -116,7 +118,7 @@ def build_action(args: argparse.Namespace) -> dict[str, Any]:
         if allow_active and input_message is not None:
             raise WakectlError(
                 "scheduled --input cannot steer active work; "
-                "use codex-threadctl steer for immediate intervention"
+                "use codex-threadctl input --turn TURN_ID for immediate user input"
             )
         return input_action(
             message,

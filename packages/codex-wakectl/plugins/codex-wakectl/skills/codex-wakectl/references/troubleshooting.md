@@ -2,20 +2,26 @@
 
 # Troubleshooting
 
-Use this when a queued job remains pending, fails, or has an uncertain outcome.
+Start with the job id returned by `add`. In an event such as `abc123/2`, the
+job id is `abc123` and the second number counts fires. If the id is missing,
+filter by the recipient's thread id.
+
+```sh
+codex-wakectl show JOB_ID --json
+codex-wakectl list --to THREAD_ID --all
+```
+
+The job records the latest observation. A repeating job can be pending after a
+successful fire. Check `fireCount`, `lastFiredAt` and `lastDeliveryMode`.
+An error can be newer than the previous `lastReason`.
 
 ## Pending Jobs
 
-Check that a runner is processing the queue:
-
-```sh
-codex-wakectl run
-codex-wakectl list
-```
-
-`run` exits nonzero for operational failures and records the newest error on
-the pending job. Text output shows that error; `list --json` includes the full
-condition and delivery state.
+If `updatedAt` stays at creation time past the expected check, verify the
+runner and state path. For the bundled timer use
+`systemctl --user status codex-wakectl.timer` and
+`journalctl --user -u codex-wakectl.service -n 20`. Running
+`codex-wakectl run` evaluates predicates and can deliver other jobs too.
 
 Confirm that the target is loaded on the same endpoint used by the job.
 `codex-threadctl` exposes that state through:
@@ -37,7 +43,7 @@ can immediately continue an active goal. Confirm that another app-server does
 not already own the same thread before choosing that policy.
 
 For workers created with request-specific settings, a resume job can also use
-`--config-file FILE`. Check `lastLoading` in `list --all --json`: it distinguishes
+`--config-file FILE`. The job's `lastLoading` distinguishes
 configuration submitted during loading from an already loaded target left
 unchanged. The job uses the snapshot saved at creation, not the file's current
 contents. Native permission-profile restoration is described in threadctl's
@@ -58,7 +64,7 @@ A pending reason such as `waiting for a later turn; cursor turn is completed`
 means creation recorded an already-terminal boundary and no later completion
 has appeared. If creation can race the intended completion, use `--turn
 TURN_ID`; `--turn latest` deliberately binds the newest existing turn. Use
-`list --json` to inspect the stored identity. A failed identity means
+`show JOB_ID --json` to inspect the stored identity. A failed identity means
 materialized history no longer contains it and the wake was not sent.
 
 For command predicates, inspect `lastReason` as well as `lastError`. A reason
@@ -73,11 +79,10 @@ interactive `PATH` and environment variables may not exist under systemd.
 Predicates that need logs, mutable state, retries, or expensive calculation are
 better split into a diagnostic watcher and a simple durable-state test.
 
-For a long wait, inspect the job after its configured runner has evaluated it
-once. Do not invoke `run` solely to test one job in the shared queue. A separate
-time wake can provide a recovery turn if the condition remains false because
-the watcher or predicate is wrong. It does not protect against the wakectl
-runner itself being stopped.
+For a long wait, a separate time wake can provide a recovery turn if the
+watcher or predicate fails. Both paths depend on a working runner.
+
+## Uncertain Outcomes
 
 An `uncertain` input job submitted native start or legacy steer input but could
 not confirm the outcome. Compare `lastClientMessageId` with structured

@@ -1,7 +1,7 @@
 {
   "name": "codex-memoryctl",
-  "version": "0.5.11",
-  "description": "Codex skill for locating, describing, and reusing opaque compaction memory.",
+  "version": "0.6.0",
+  "description": "Find and reuse Codex compaction memory.",
   "author": {
     "name": "ustas-eth"
   },
@@ -17,8 +17,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Codex Memoryctl",
-    "shortDescription": "Locate, describe, and reuse Codex compaction memory",
-    "longDescription": "Codex Memoryctl provides workflow guidance for locating, describing, comparing, and reusing opaque compaction memory for recall, consultation, handoff, consolidation, and recovery.",
+    "shortDescription": "Find and reuse Codex compaction memory",
+    "longDescription": "Find a checkpoint, read a cached or newly generated description, compare two memories or transfer context to a Codex thread.",
     "developerName": "ustas-eth",
     "category": "Productivity",
     "capabilities": [
@@ -29,6 +29,6 @@
       "Older-self recall",
       "Consultation and handoff"
     ],
-    "defaultPrompt": "Use $codex-memoryctl to find, compare, or reuse a suitable compaction checkpoint."
+    "defaultPrompt": "Use $codex-memoryctl to find a relevant Codex checkpoint and explain what it retained."
   }
 }

@@ -34,6 +34,8 @@ async def cmd_send(args: argparse.Namespace) -> int:
         raise ThreadctlError("send --resume requires --wake; loading may continue a goal")
     if args.config_file and not args.resume:
         raise ThreadctlError("--config-file requires --resume")
+    if args.no_recovery and not args.resume:
+        raise ThreadctlError("--no-recovery requires --resume")
     message = message_text(args)
     author = current_identity(args.author, "--from")
     config = read_config_file(args.config_file) if args.config_file else None
@@ -47,6 +49,12 @@ async def cmd_send(args: argparse.Namespace) -> int:
         print(json.dumps(result, indent=2))
     else:
         fields = [result["outcome"], target, "role=agent", f"item={result['itemId']}"]
+        if result["outcome"] == "partial":
+            fields.append(f"message={result['messageOutcome']}")
+            print(
+                "Agent message accepted. Inspect the target before retrying wake alone.",
+                file=sys.stderr,
+            )
         if "wake" in result:
             fields.append(f"wake={result['wake']['outcome']}")
             if result["wake"].get("turnId"):
