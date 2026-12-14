@@ -1,6 +1,6 @@
 interface:
   display_name: "Codex Goalctl"
-  short_description: "Manage persisted Codex thread goals"
-  default_prompt: "Use $codex-goalctl to inspect a persisted goal or manage one on a directly controlled Codex thread."
+  short_description: "Manage Codex goals and token budgets"
+  default_prompt: "Use $codex-goalctl to check a Codex thread’s goal and token budget before changing its assignment."
 policy:
   allow_implicit_invocation: true

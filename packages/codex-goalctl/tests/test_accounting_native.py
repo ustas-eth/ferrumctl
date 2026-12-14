@@ -66,6 +66,7 @@ class NativeGoalAccountingTests(unittest.IsolatedAsyncioTestCase):
         from codex_threadctl.appserver import AppServer, create_thread, list_thread_turns
 
         for case in (
+            "configured_budget",
             "standalone_before_wake", "endpoint_midturn", "endpoint_replace_midturn",
             "standalone_update_midturn", "endpoint_idle_continuation", "endpoint_repair_midturn",
             "auto_midturn", "auto_replace_midturn", "auto_idle_continuation",
@@ -82,9 +83,13 @@ class NativeGoalAccountingTests(unittest.IsolatedAsyncioTestCase):
                     async with contextlib.AsyncExitStack() as stack:
                         directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="goalctl-accounting-test-"))
                         home = Path(directory)
+                        budget_config = (
+                            "[goals]\nmax_goal_token_budget = 25000\n" if case == "configured_budget" else ""
+                        )
                         (home / "config.toml").write_text(
                             'model = "gpt-6-luna"\nmodel_provider = "mock"\napproval_policy = "never"\n'
-                            'default_permissions = ":read-only"\n[features]\ngoals = true\nplugins = false\n'
+                            'default_permissions = ":read-only"\n'
+                            f'{budget_config}[features]\ngoals = true\nplugins = false\n'
                             '[skills.bundled]\nenabled = false\n[model_providers.mock]\n'
                             'name = "Local mock"\nwire_api = "responses"\n'
                             f'base_url = "http://127.0.0.1:{backend.server_port}"\n'
@@ -134,6 +139,17 @@ class NativeGoalAccountingTests(unittest.IsolatedAsyncioTestCase):
 
                             async with AppServer(endpoint, 10) as app:
                                 target = (await create_thread(app, directory))["threadId"]
+                                if case == "configured_budget":
+                                    created = (await goal("update", "First assignment", "--status", "paused", live=True))["goal"]
+                                    self.assertEqual(created["tokenBudget"], 25000)
+                                    changed = (await goal("update", "--token-budget", "100", live=True))["goal"]
+                                    self.assertEqual(changed["tokenBudget"], 100)
+                                    reset = (await goal("update", "--clear-token-budget", live=True))["goal"]
+                                    self.assertEqual(reset["tokenBudget"], 25000)
+                                    self.assertEqual(reset["status"], "paused")
+                                    self.assertEqual(backend.request_count, 0)
+                                    await goal("clear", live=True)
+                                    continue
                                 if case in {"standalone_before_wake", "endpoint_replace_midturn", "standalone_update_midturn", "auto_replace_midturn", "standalone_replace_midturn"}:
                                     await goal("replace", "Initial synthetic objective.", "--token-budget", "1")
                                 if case in {"endpoint_idle_continuation", "auto_idle_continuation"}:

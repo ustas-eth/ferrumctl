@@ -1,7 +1,7 @@
 {
   "name": "codex-goalctl",
-  "version": "0.2.3",
-  "description": "Codex skill for managing persisted thread goals with codex-goalctl.",
+  "version": "0.2.4",
+  "description": "Manage Codex goals and token budgets.",
   "author": {
     "name": "ustas-eth"
   },
@@ -16,14 +16,14 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Codex Goalctl",
-    "shortDescription": "Manage persisted Codex thread goals",
-    "longDescription": "Codex Goalctl provides guidance for inspecting persisted goals and managing goals on threads that accept direct external control through the codex-goalctl host command.",
+    "shortDescription": "Manage Codex goals and token budgets",
+    "longDescription": "Inspect or change an assignment. Keep its progress when updating it, or start fresh with a new objective and budget.",
     "developerName": "ustas-eth",
     "category": "Productivity",
     "capabilities": [
       "Persisted goal management",
       "Goal lifecycle guidance"
     ],
-    "defaultPrompt": "Use $codex-goalctl to inspect a persisted goal or manage one on a directly controlled Codex thread."
+    "defaultPrompt": "Use $codex-goalctl to check a Codex thread’s goal and token budget before changing its assignment."
   }
 }
