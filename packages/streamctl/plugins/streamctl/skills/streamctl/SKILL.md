@@ -1,103 +1,70 @@
 ---
 name: streamctl
-description: "Use when coding agents or host processes need an ordered durable exchange with stable positions and independent processed-through acknowledgements, including peer checkpoints that must remain available independently of native message history. Do not use when an ordinary direct message is sufficient, or for thread control, retrieving thread history, goal management, scheduling input, or storing normal project artifacts."
+description: "Use when agents or scripts need a shared conversation they can return to, with ordered entries and a separate read position for each participant. For a one-off message, use the recipient’s normal channel."
 ---
 
 # Streamctl
 
-## Purpose
+Use one stream for the exchange. Keep its id where every participant can
+find it later. The default database is shared by the current host user.
+If the exchange uses `--state PATH`, use that same database throughout.
+Only `create` initializes a database. Check the path and access if a
+stream appears to be missing.
 
-Use `streamctl` when an exchange needs a durable record independent of its
-delivery channel, not merely because several agents are involved. A stream is
-an ordered sequence of immutable entries with one cumulative acknowledgement
-per reader. It does not notify participants, start turns, authenticate
-identities, or decide how collaborators should respond.
-
-A short direct exchange is usually better served by native messaging. For a
-Codex recipient, threadctl `send` is an option when its skill is available.
-Once a stream is authoritative, keep substantive peer content there and use other
-channels for attention or lifecycle control.
-
-## Exchange Records
-
-Within Codex, omit `--author` and `--reader` when `CODEX_THREAD_ID` identifies
-your thread. From another harness or a host process, pass your own stable
-participant identity explicitly; an inherited Codex id identifies the launcher,
-not you. Every distinct reader string has an independent acknowledgement.
-Reusing one across replacement threads deliberately continues its prior position.
-
-Create a stream and append a record:
+## Publish
 
 ```sh
 STREAM=$(streamctl create --label "design review")
 POSITION=$(streamctl append "$STREAM" \
-  "The retry rules out parser order; I will test transaction scope next." \
-  --json | jq -r .position)
+  "I reproduced the race. I’ll check transaction scope. Can you test cancellation?")
 ```
 
-Reply to a known entry:
+Use `--reply-to POSITION` to link an answer within the same sequence.
+Entries are immutable. Keep large artifacts in files and reference them.
+If an append times out, read from the last known position and check whether
+the entry committed before retrying.
 
-```sh
-streamctl append "$STREAM" --reply-to "$POSITION" \
-  "I will test cancellation while you check the public contract."
-```
+Inside Codex, `CODEX_THREAD_ID` supplies your author and reader labels.
+From a script or another harness, pass your own stable `--author` on append
+and `--reader` on list and ack. An inherited id may belong to the launcher.
+These labels are unauthenticated. Reuse a reader only to continue its cursor.
 
-List entries after the current reader's acknowledgement:
+## Read and acknowledge
 
 ```sh
 streamctl list "$STREAM" --json
 ```
 
-When entries are returned, process them in order, then acknowledge the non-null
-`.lastPosition` from that exact result:
+Read in order, including your own entries. After processing the whole batch,
+acknowledge the non-null `.lastPosition` from that result.
 
 ```sh
 streamctl ack "$STREAM" --through LAST_POSITION
 ```
 
-An empty result has nothing to acknowledge.
+- Acknowledgement covers **every** earlier entry. A notice or the stream's
+  `.tailPosition` can be ahead of what you read.
+- The default batch holds 20 entries. If more remain, list again after
+  acknowledging. An empty batch needs no action.
+- Use `list --after POSITION` for a one-off read beyond a known position. It
+  leaves reader cursors alone. `--limit 0` reads the entire selected range.
 
-Use `--after POSITION` for an explicit one-off range that neither infers nor
-changes a reader acknowledgement. Use `--limit 0` when the complete selected
-interval is required.
+## Get a peer's attention
 
-## Add Attention Separately
+Appending stores the entry. Use a direct channel when seeing it now would
+change a peer’s next step. Announce the latest committed position once.
+A read acknowledgement needs no reply.
 
-An append is the durable publication boundary. For a Codex peer that accepts
-direct app-server injection, use threadctl when its skill is available and prompt
-attention would help. Announce only the latest committed position.
-`$PEER` may be a thread id or an unambiguous canonical task name such as
-`/root/reviewer`:
+If the threadctl skill is available and the Codex peer accepts direct input,
+send a short notice. Add `--wake` if an idle peer needs to act.
 
 ```sh
-codex-threadctl send "$PEER" \
-  "Stream $STREAM has a checkpoint through $POSITION."
+codex-threadctl send "$PEER" "Stream $STREAM advanced through $POSITION."
 ```
 
-Notification and wake remain separate from the stream. Missing, delayed,
-reordered, or duplicate notices are reconciled by listing after the reader's
-acknowledgement.
-
-For a parent-owned Codex v2 child, use its native parent message path. For a
-directly controlled idle recipient that must act, add `--wake` to the send. The message
-and wake are still separate operations from durable publication.
-
-## Invariants
-
-- Treat positions as opaque and local to one stream.
-- Acknowledge only after processing every entry through that position,
-  including entries authored by the same reader.
-- Treat author and reader strings as provenance, not authentication. Do not
-  alternate identities for one participant unintentionally.
-- Keep large evidence, generated output, and source changes in normal files or
-  version control.
-- An ambiguous append may already have committed. Inspect the tail before
-  retrying to avoid an accidental duplicate.
-- Commands under the same host user share the default database. Use another
-  `--state PATH` only when the workflow deliberately selected it.
-- Only `create` initializes a database. A missing or inaccessible store is a
-  path/access problem to resolve, not a reason to create a replacement stream.
-- Use `--json` when another program will parse output.
+For a parent-owned Codex v2 child, use the native parent channel. Whatever
+the delivery path, return to the stream at natural checkpoints. A missed or
+duplicate notice leaves the saved reader position intact.
 
 ## References
 

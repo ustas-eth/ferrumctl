@@ -10,13 +10,13 @@ from .state import default_state_path
 
 def nonnegative_int(value: str) -> int:
     parsed = int(value)
-    if parsed < 0:
-        raise argparse.ArgumentTypeError("must be zero or greater")
+    if not 0 <= parsed <= 2**63 - 1:
+        raise argparse.ArgumentTypeError("must be a nonnegative 64-bit signed integer")
     return parsed
 
 
 def positive_int(value: str) -> int:
-    parsed = int(value)
+    parsed = nonnegative_int(value)
     if parsed <= 0:
         raise argparse.ArgumentTypeError("must be greater than zero")
     return parsed
@@ -70,12 +70,16 @@ def build_parser() -> argparse.ArgumentParser:
     add_global_options(parser, defaults=True)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    create = sub.add_parser("create", help="create a stream")
+    create = sub.add_parser("create", help="create a stream and print its id")
     create.add_argument("--label", type=nonempty_text, help="optional display label")
     add_global_options(create, defaults=False)
     create.set_defaults(func=cmd_create)
 
-    append = sub.add_parser("append", help="append an immutable entry")
+    append = sub.add_parser(
+        "append",
+        help="append an immutable entry and print its position",
+        description="Append one entry and print its position. Delivery to a peer is separate.",
+    )
     append.add_argument("stream_id", help="stream to append to")
     add_identity_option(append, "--author", dest="author")
     append.add_argument("--reply-to", type=positive_int, help="position being answered")
@@ -85,7 +89,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_global_options(append, defaults=False)
     append.set_defaults(func=cmd_append)
 
-    list_parser = sub.add_parser("list", help="list entries in stream order")
+    list_parser = sub.add_parser(
+        "list",
+        help="read a batch without advancing the reader",
+        description=(
+            "Read in stream order, including your own entries. After processing "
+            "a batch, use its lastPosition from --json for ack --through."
+        ),
+    )
     list_parser.add_argument("stream_id", help="stream to read")
     list_parser.add_argument(
         "--reader",
@@ -105,12 +116,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit",
         type=nonnegative_int,
         default=20,
-        help="entries to return; 0 reads the full selected interval",
+        help="entries to return (default: 20, 0 for all)",
     )
     add_global_options(list_parser, defaults=False)
     list_parser.set_defaults(func=cmd_list)
 
-    ack = sub.add_parser("ack", help="advance a reader acknowledgement")
+    ack = sub.add_parser(
+        "ack",
+        help="mark all entries through a position as processed",
+        description="Advance one reader through the last position processed, including earlier entries.",
+    )
     ack.add_argument("stream_id", help="stream being acknowledged")
     add_identity_option(ack, "--reader", dest="reader")
     ack.add_argument(

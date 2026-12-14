@@ -97,7 +97,7 @@ run git diff --check
   test "$("$bin_dir/codex-goalctl" --version)" = "codex-goalctl 0.2.4"
   test "$("$bin_dir/codex-limitctl" --version)" = "codex-limitctl 0.2.14"
   test "$("$bin_dir/codex-memoryctl" --version)" = "codex-memoryctl 0.6.0"
-  test "$("$bin_dir/streamctl" --version)" = "streamctl 0.2.6"
+  test "$("$bin_dir/streamctl" --version)" = "streamctl 0.2.7"
   test "$("$bin_dir/codex-threadctl" --version)" = "codex-threadctl 0.9.2"
   test "$("$bin_dir/codex-wakectl" --version)" = "codex-wakectl 0.7.0"
 )
