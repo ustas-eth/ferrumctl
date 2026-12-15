@@ -6,7 +6,7 @@ import io
 import unittest
 from unittest import mock
 
-from codex_goalctl import appserver, cli
+from codex_goalctl import __version__, appserver, cli
 
 
 class ParseTests(unittest.TestCase):
@@ -66,7 +66,7 @@ class ParseTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(SystemExit, "0"):
                 cli.build_parser().parse_args(["--version"])
-        self.assertEqual(output.getvalue(), "codex-goalctl 0.2.4\n")
+        self.assertEqual(output.getvalue(), f"codex-goalctl {__version__}\n")
 
     def test_endpoint_option_and_environment(self) -> None:
         with mock.patch.dict("os.environ", {"CODEX_GOALCTL_ENDPOINT": "unix://"}):
