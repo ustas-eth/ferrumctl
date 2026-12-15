@@ -126,6 +126,22 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertIn(("codex-new", None, "0.1.0"), changes)
         self.assertEqual(errors, [])
 
+    def test_new_package_requires_a_stable_version(self) -> None:
+        self.write_package("codex-new", "0.1")
+
+        with self.assertRaisesRegex(
+            check_release_versions.ReleaseVersionError, r"MAJOR\.MINOR\.PATCH"
+        ):
+            check_release_versions.version_report(self.root, self.base)
+
+    def test_retired_packages_appear_in_the_release_report(self) -> None:
+        self.run_git("rm", "-r", "packages/codex-test")
+
+        changes, errors = check_release_versions.version_report(self.root, self.base)
+
+        self.assertEqual(changes, [("codex-test", "1.0.0", None)])
+        self.assertEqual(errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

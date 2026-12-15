@@ -80,26 +80,21 @@ run git diff --check
   export UV_LINK_MODE=copy
   export PATH="$bin_dir:$PATH"
 
-  run "$UV" tool install ./packages/codex-goalctl
-  run "$UV" tool install ./packages/codex-limitctl
-  run "$UV" tool install ./packages/codex-memoryctl
-  run "$UV" tool install ./packages/streamctl
-  run "$UV" tool install ./packages/codex-threadctl
-  run "$UV" tool install ./packages/codex-wakectl
-  run "$bin_dir/codex-goalctl" --version
-  run "$bin_dir/codex-limitctl" --version
-  run "$bin_dir/codex-memoryctl" --version
-  run "$bin_dir/streamctl" --version
-  run "$bin_dir/codex-threadctl" --version
-  run "$bin_dir/codex-wakectl" --version
+  for project in packages/*/pyproject.toml; do
+    package_dir=${project%/*}
+    name=${package_dir##*/}
+    run "$UV" tool install "./$package_dir"
+    version=$("$tool_dir/$name/bin/python" -c \
+      'import sys; from importlib.metadata import version; print(version(sys.argv[1]))' "$name")
+    reported=$("$bin_dir/$name" --version)
+    if [[ "$reported" != "$name $version" ]]; then
+      printf 'Installed %s %s but --version reported %s\n' "$name" "$version" "$reported" >&2
+      exit 1
+    fi
+    printf '%s\n' "$reported"
+  done
   run "$UV" pip check --python "$tool_dir/codex-memoryctl/bin/python"
   run "$UV" pip check --python "$tool_dir/codex-wakectl/bin/python"
-  test "$("$bin_dir/codex-goalctl" --version)" = "codex-goalctl 0.2.4"
-  test "$("$bin_dir/codex-limitctl" --version)" = "codex-limitctl 0.2.14"
-  test "$("$bin_dir/codex-memoryctl" --version)" = "codex-memoryctl 0.6.0"
-  test "$("$bin_dir/streamctl" --version)" = "streamctl 0.2.7"
-  test "$("$bin_dir/codex-threadctl" --version)" = "codex-threadctl 0.9.2"
-  test "$("$bin_dir/codex-wakectl" --version)" = "codex-wakectl 0.7.0"
 )
 
 printf '\nchecks passed\n'

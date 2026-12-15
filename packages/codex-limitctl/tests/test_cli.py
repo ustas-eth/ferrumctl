@@ -8,7 +8,7 @@ import os
 import unittest
 from unittest import mock
 
-from codex_limitctl import cli
+from codex_limitctl import __version__, cli
 
 
 PAYLOAD = {
@@ -98,7 +98,7 @@ class ParseTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(SystemExit, "0"):
                 cli.build_parser().parse_args(["--version"])
-        self.assertEqual(output.getvalue(), "codex-limitctl 0.2.14\n")
+        self.assertEqual(output.getvalue(), f"codex-limitctl {__version__}\n")
 
 
 class CommandTests(unittest.TestCase):

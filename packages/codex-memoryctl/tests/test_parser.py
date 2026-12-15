@@ -2,7 +2,7 @@ import io
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-from codex_memoryctl import parser
+from codex_memoryctl import __version__, parser
 
 
 class ParserTests(unittest.TestCase):
@@ -10,7 +10,7 @@ class ParserTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(SystemExit, "0"):
                 parser.build_parser().parse_args(["--version"])
-        self.assertEqual(output.getvalue(), "codex-memoryctl 0.6.0\n")
+        self.assertEqual(output.getvalue(), f"codex-memoryctl {__version__}\n")
 
     def test_parses_public_commands(self) -> None:
         cases = [

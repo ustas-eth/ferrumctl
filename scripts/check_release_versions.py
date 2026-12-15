@@ -154,18 +154,20 @@ def base_version(root: Path, base: str, package: str) -> str | None:
 def version_report(
     root: Path,
     base: str,
-) -> tuple[list[tuple[str, str | None, str]], list[str]]:
-    changes: list[tuple[str, str | None, str]] = []
+) -> tuple[list[tuple[str, str | None, str | None]], list[str]]:
+    changes: list[tuple[str, str | None, str | None]] = []
     errors: list[str] = []
     for package, paths in changed_release_files(root, base).items():
         current = current_version(root, package)
-        if current is None:
-            continue
         previous = base_version(root, base, package)
+        if current is None:
+            if previous is not None:
+                changes.append((package, previous, None))
+            continue
         changes.append((package, previous, current))
+        current_key = version_key(current, package)
         if previous is None:
             continue
-        current_key = version_key(current, package)
         previous_key = version_key(previous, package)
         if current_key <= previous_key:
             sample = ", ".join(paths[:3])
@@ -221,6 +223,8 @@ def main() -> int:
     for package, previous, current in changes:
         if previous is None:
             print(f"{package}: new at {current}")
+        elif current is None:
+            print(f"{package}: removed (was {previous})")
         else:
             print(f"{package}: {previous} -> {current}")
     print(

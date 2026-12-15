@@ -48,9 +48,10 @@ Give this repository to your coding agent with a request such as:
 > commands and Codex skills that fit my workflow. Before changing how I start
 > Codex, explain the shared app-server setup to me.
 
-[Install and upgrade](docs/install-and-upgrade.md) contains the full procedure.
-The commands remain ordinary Unix tools, so humans and scripts can also call
-them directly.
+The [installation guide](docs/install-and-upgrade.md) covers the latest
+commands and skills on `main` and how to pin a
+[release](https://github.com/ustas-eth/ferrumctl/releases).
+You can also run the commands directly from a shell or script.
 
 ## Shared App-Server Setup
 
