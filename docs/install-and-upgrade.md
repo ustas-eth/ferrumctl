@@ -7,12 +7,16 @@ app-server setup, and updates from an existing checkout.
 
 Use Codex 0.169.0 or later for the Codex-specific commands.
 
-Clone the repository:
+Clone the repository for the current commands and skills on `main`.
 
 ```sh
 git clone https://github.com/ustas-eth/ferrumctl
 cd ferrumctl
 ```
+
+To pin a [release](https://github.com/ustas-eth/ferrumctl/releases), run
+`git switch --detach TAG` with its tag before installing. Each tag identifies
+the whole checkout. Individual commands report their own package versions.
 
 Install one or more Python commands with `uv`:
 
@@ -29,11 +33,20 @@ Each package can be installed independently.
 
 ## Install Codex Skills
 
-Add the repository marketplace once, then install the skills for the commands
-you use:
+For `main`, add the GitHub marketplace once.
 
 ```sh
 codex plugin marketplace add ustas-eth/ferrumctl
+```
+
+For a pinned installation, register the checkout instead. Run
+`codex plugin marketplace add "$PWD"` from the repository root and keep that
+directory in place. To switch sources, first remove the old registration
+with `codex plugin marketplace remove ferrumctl`.
+
+Install the skills for the commands you use.
+
+```sh
 codex plugin add codex-goalctl@ferrumctl
 codex plugin add codex-limitctl@ferrumctl
 codex plugin add codex-memoryctl@ferrumctl
@@ -97,24 +110,23 @@ for custom state files, runner behavior, and delivery limits.
 
 ## Upgrade
 
-Update the checkout and reinstall the commands you use:
+Update `main` with `git pull --ff-only`. To move to another pinned release,
+run `git fetch --tags origin` and `git switch --detach TAG` instead.
+Reinstall the commands you use.
 
 ```sh
-git pull
-
 for package in codex-goalctl codex-limitctl codex-memoryctl streamctl codex-threadctl codex-wakectl; do
   uv tool install --reinstall "./packages/$package"
 done
 ```
 
-Refresh the marketplace and reinstall each plugin you use:
+For the GitHub marketplace, run `codex plugin marketplace upgrade ferrumctl`.
+A local marketplace already follows the checkout. In both cases, reinstall
+each plugin you use.
 
 ```sh
-codex plugin marketplace upgrade ferrumctl
 codex plugin add codex-threadctl@ferrumctl
 ```
-
-Repeat the second command for the other installed ferrumctl plugins.
 
 For a persistent app-server at `unix://`, the repository helper can reinstall
 all commands and refresh all plugins while the server keeps running:

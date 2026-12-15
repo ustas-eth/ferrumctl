@@ -83,6 +83,37 @@ Direct commits to `main` are reserved for small maintenance changes that cannot
 affect installed behavior, such as typo fixes, broken links, and repository
 housekeeping. When the boundary is unclear, use a pull request.
 
-Publishing means merging the approved change to `main`, then updating the local
-commands and plugins when needed. Add tags or GitHub releases only when a
-distribution or historical package boundary requires them.
+### Package versions
+
+Each command and its plugin share a version. Bump only packages whose shipped
+files change, including skills and generated references. While a package is
+at `0.x`, use a patch for fixes and guidance, and a minor version for new
+capabilities or breaking changes. Explain any migration in the pull request.
+
+`./scripts/check.sh` checks version increases against the branch point,
+compares plugin and package metadata, and verifies each installed command's
+`--version`. Run it again after rebasing over another package update.
+
+### GitHub Releases
+
+`main` is the default install source. Publish **one GitHub Release** for each
+merge that adds, bumps, or retires a package, even when several packages
+change together. Also release standalone upgrade tools that users need to
+run. Skip releases for changes confined to tests, repository docs, or
+housekeeping.
+
+1. From a clean checkout of the merged commit, review
+   `git log --first-parent PREVIOUS_TAG..HEAD`. Run
+   `FERRUMCTL_RELEASE_BASE=PREVIOUS_TAG ./scripts/check.sh` to verify the
+   changes since that tag. For Codex compatibility changes, also run
+   `scripts/codex-smoke.sh`.
+2. Lead the notes with what users can do now and any action they need to take.
+   Include changed package versions, removals, and a link to the upgrade guide.
+   Name the Codex versions tested when compatibility matters.
+3. Tag the verified commit `ferrumctl-YYYY-MM-DD` using the UTC publication
+   date. Append `.2`, `.3`, and so on for later releases that day. Publish
+   the notes on GitHub and verify that Latest points to that commit. Keep
+   published tags fixed.
+
+Update local installations separately when needed. See
+[Install and upgrade](docs/install-and-upgrade.md#upgrade).
